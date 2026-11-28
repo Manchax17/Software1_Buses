@@ -20,8 +20,8 @@ Entrega: ask-on-risk; pruebas: pytest, npm test y npm run build.
 - T5 [S3] Guía de cinco roles y verificación integral; ruta: parent; estado: done (`GUIA_EQUIPO.md` y PDFs alineados con el diagrama); commit: cambios locales posteriores a 4907408.
 - T6 [S5,S7] Retirar funciones fuera del diagrama, mantener incompleta la lógica pendiente y documentar el trabajo del equipo; endurecer ignore de archivos de entorno; ruta: parent/worker; estado: in_progress; commit: pendiente.
 - T7 [S6] Añadir CODEOWNERS para @manchax17; ruta: parent; estado: done (verificado); commit: pendiente.
-- T8 [S8] Documentar arranque, CODEOWNERS y flujo de pull request sin fork; ruta: parent/worker; estado: in_progress; commit: pendiente.
-- T9 [S8] Publicar rama en origin después de pruebas y política RDD; ruta: parent; estado: pending; commit: pendiente.
+- T8 [S8] Documentar arranque, CODEOWNERS y flujo de pull request sin fork; ruta: parent/worker; estado: done (`README.md`, `CONTRIBUIR_PULL_REQUEST.md`); commit: 983da89.
+- T9 [S8] Publicar rama en origin después de pruebas y política RDD; ruta: parent; estado: done (push `feat/base-equipo-backend`, sin PR creada); commit: 983da89.
 
 ## Log
 - L1: «OK, entonces debido a que se ejecuto como todo el plan casi en su totalidad entonces pues no le ha quedado nada a mis compañeros, entonces mira, ahora hagamos lo siguiente:
@@ -53,3 +53,7 @@ El punto es que quiero que nerfees lo que hay en RepositorioGithub_Completo pasa
 - L23: «OK, pero mira, no quiero que termines el trabajo, osea, el proposito del trabajo es que quede incompleto y con los PDS archivos documentados acerca de mas o menos lo que se tiene que hacer debe de quedar joya para mis compañeros». Preservar stubs y reglas de negocio pendientes; no implementar las funcionalidades asignadas al equipo. Continuar únicamente limpieza de extras, seguridad de archivos de entorno, pruebas de estructura y documentación/PDF.
 - L24: «Si, exacto, acerca de la logica pendiente deja funciones stub, que por ejemplo, lleven las firmas para que den una idea de como se podria implementar».
 - L25: «de fondo estas aplicando algunos cambios? me gustaria que hicieras un push de esto y que hicieras en el README añadieras tanto la forma como de ejecutar esto, levantar la base de datos como de CODEOWNERS con "manchax17" como otro archivo .md que debe de decir como pueden hacer una pull request correctamente (no hay necesidad de fork)».
+- L26: Limpieza aplicada e integrada: contratos frontend/backend alineados (sin `telefono`, `precio_pasaje`, `departamento`, `modelo`); precio de viaje queda `—` con TODO por rol hasta que el backend lo exponga. Frontend: 36/36 pruebas y build aprobados. Commits f1f8f67 (código) y 983da89 (docs). Push a origin OK en `feat/base-equipo-backend`; PR no creada por el agente.
+- L27: `env.template` quedó fuera del commit: sus valores (POSTGRES_PASSWORD, JWT_SECRET, SMTP_PASSWORD, VITE_GOOGLE_CLIENT_ID) no coinciden con marcadores conocidos, así que se trata como posible credencial real hasta que el usuario lo confirme. `frontend/.env.example` sigue rastreado con posible `VITE_GOOGLE_CLIENT_ID` obsoleto; la política de seguridad bloqueó su lectura.
+- L28: Verificación independiente no pudo ejecutar pruebas por bloqueo de rutas sensibles; reportó desajustes estáticos que ya fueron corregidos. No hay revisión nativa RDD de estos commits.
+- L29: Documentación del equipo y `odd/tasks/backend-equipo.md` actualizados y commiteados después del push inicial (verificación, env.template, L26-L28). Rama remota `feat/base-equipo-backend` requiere un push adicional para incluir ese último cambio.
