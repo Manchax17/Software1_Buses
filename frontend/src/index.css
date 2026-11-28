@@ -1,0 +1,131 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap");
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #071e34;
+  --color-navy-900: #0b2c4d;
+  --color-navy-800: #123b63;
+  --color-navy-700: #1a4a76;
+  --color-brand: #f26b0f;
+  --color-brand-dark: #d95c08;
+  --color-brand-soft: #fef1e6;
+  --color-surface: #f2f6f9;
+  --color-line: #dbe4ec;
+  --color-ink: #102a43;
+  --color-muted: #64748b;
+  --color-available: #2e8b22;
+  --color-reserved: #f2b01e;
+  --color-occupied: #d64545;
+  --color-disabled-seat: #9aa5b1;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Poppins", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+a,
+button,
+input,
+select,
+textarea {
+  outline-color: var(--color-brand);
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-brand px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-line bg-white px-5 py-3 text-sm font-semibold text-ink transition hover:border-navy-700 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-navy {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-navy-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-900 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-semibold text-navy-900 transition hover:bg-navy-900/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-700;
+  }
+
+  .input-field {
+    @apply w-full rounded-md border border-line bg-white px-3.5 py-3 text-sm text-ink shadow-xs outline-none transition placeholder:text-slate-400 focus:border-navy-700 focus:ring-2 focus:ring-navy-900/10;
+  }
+
+  .label-field {
+    @apply mb-1.5 block text-sm font-semibold text-navy-900;
+  }
+
+  .card {
+    @apply rounded-xl border border-line bg-white p-6 shadow-sm;
+  }
+
+  .field-error {
+    @apply mt-1 text-xs font-medium text-red-600;
+  }
+
+  .section-title {
+    @apply font-display text-2xl font-bold text-navy-900 sm:text-3xl;
+  }
+
+  .section-subtitle {
+    @apply mt-2 text-sm text-muted sm:text-base;
+  }
+
+  .admin-nav-link {
+    @apply flex items-center gap-3 rounded-r-lg border-l-4 border-transparent px-5 py-3 text-sm font-medium text-slate-200 transition hover:bg-white/10 hover:text-white;
+  }
+
+  .admin-nav-link-active {
+    @apply border-brand bg-white/10 text-white;
+  }
+
+  .table-head {
+    @apply bg-surface text-left text-xs font-bold uppercase tracking-wide text-navy-900;
+  }
+
+  .table-cell {
+    @apply border-t border-line px-4 py-3.5 text-sm text-ink;
+  }
+
+  .status-pill {
+    @apply inline-flex items-center rounded-full px-3 py-1 text-xs font-bold;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .hide-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

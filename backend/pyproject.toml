@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "transporte-backend"
+version = "0.1.0"
+description = "Scaffolding del backend FastAPI para el sistema de transporte intermunicipal"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "uvicorn[standard]>=0.34,<1.0",
+    "sqlalchemy[asyncio]>=2.0.36,<3.0",
+    "asyncpg>=0.30,<1.0",
+    "alembic>=1.14,<2.0",
+    "pydantic>=2.10,<3.0",
+    "pydantic-settings>=2.7,<3.0",
+    "email-validator>=2.2,<3.0",
+    "PyJWT>=2.10,<3.0",
+    "pwdlib[bcrypt]>=0.2.1,<1.0",
+    "APScheduler>=3.11,<4.0",
+    "fastapi-mail>=1.4,<2.0",
+    "python-multipart>=0.0.20,<1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<9.0",
+    "pytest-asyncio>=0.25,<1.0",
+    "httpx>=0.28,<1.0",
+    "testcontainers[postgres]>=4.9,<5.0",
+    "psycopg[binary]>=3.2,<4.0",
+]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "integration: pruebas que requieren Docker y PostgreSQL 18 real",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:apscheduler.*",
+]

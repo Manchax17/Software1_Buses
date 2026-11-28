@@ -1,0 +1,734 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useFieldArray, useForm } from "react-hook-form";
+import { Link, useSearchParams } from "react-router-dom";
+import { z } from "zod";
+
+import { ErrorState, LoadingState } from "../components/Feedback";
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  SeatIcon,
+} from "../components/Icons";
+import { SearchSummary } from "../components/SearchSummary";
+import { api } from "../lib/api";
+import { formatDateTime, formatMoney } from "../lib/format";
+import type { Compra, Pago, SillaMapa } from "../lib/types";
+
+const compraSchema = z.object({
+  pasajeros: z
+    .array(
+      z.object({
+        nombre: z
+          .string()
+          .trim()
+          .min(2, "Escriba el nombre del pasajero")
+          .max(120),
+        documento: z
+          .string()
+          .trim()
+          .min(5, "El documento debe tener al menos 5 caracteres")
+          .max(30),
+      }),
+    )
+    .min(1, "Seleccione al menos una silla")
+    .max(5, "Máximo cinco pasajeros por compra"),
+});
+
+const cardSchema = z.object({
+  token_tarjeta: z.string().trim().min(4, "Ingrese un token de prueba"),
+  ultimos4: z.string().regex(/^\d{4}$/, "Deben ser 4 dígitos"),
+  franquicia: z.string().trim().min(2, "Indique la franquicia"),
+});
+
+const pseSchema = z.object({
+  banco: z.string().trim().min(2, "Seleccione o escriba un banco"),
+  referencia_pse: z.string().trim().min(3, "Ingrese una referencia"),
+});
+
+type CompraForm = z.infer<typeof compraSchema>;
+type CardForm = z.infer<typeof cardSchema>;
+type PseForm = z.infer<typeof pseSchema>;
+type Metodo = "TARJETA" | "PSE";
+
+function useCountdown(expiration: string | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!expiration) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [expiration]);
+
+  if (!expiration) return 0;
+  return Math.max(
+    0,
+    Math.floor((new Date(expiration).getTime() - now) / 1000),
+  );
+}
+
+function formatCountdown(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+    .toString()
+    .padStart(2, "0");
+  const remaining = (seconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${remaining}`;
+}
+
+export function PurchasePage() {
+  const [searchParams] = useSearchParams();
+  const viajeId = Number(searchParams.get("id_viaje"));
+  const sillasParam = searchParams.get("sillas") ?? "";
+  const queryClient = useQueryClient();
+
+  const [selectedSeats, setSelectedSeats] = useState<SillaMapa[]>([]);
+  const [compra, setCompra] = useState<Compra | null>(null);
+  const [pago, setPago] = useState<Pago | null>(null);
+  const [metodo, setMetodo] = useState<Metodo>("TARJETA");
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const lastAppliedSeats = useRef<string | null>(null);
+
+  const viajeQuery = useQuery({
+    queryKey: ["viaje", viajeId],
+    queryFn: () => api.getViaje(viajeId),
+    enabled: Number.isFinite(viajeId) && viajeId > 0,
+  });
+
+  const {
+    control,
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<CompraForm>({
+    resolver: zodResolver(compraSchema),
+    defaultValues: { pasajeros: [] },
+  });
+
+  const { fields, replace, remove } = useFieldArray({
+    control,
+    name: "pasajeros",
+  });
+
+  const cardForm = useForm<CardForm>({
+    resolver: zodResolver(cardSchema),
+    defaultValues: {
+      token_tarjeta: "tok_prueba_visa",
+      ultimos4: "4242",
+      franquicia: "VISA",
+    },
+  });
+
+  const pseForm = useForm<PseForm>({
+    resolver: zodResolver(pseSchema),
+    defaultValues: {
+      banco: "Bancolombia",
+      referencia_pse: "PSE-DEMO-123",
+    },
+  });
+
+  useEffect(() => {
+    const data = viajeQuery.data;
+    if (!data || !sillasParam || lastAppliedSeats.current === sillasParam) {
+      return;
+    }
+
+    const preselected = sillasParam
+      .split(",")
+      .map((value) => Number(value))
+      .map((id) => data.sillas.find((silla) => silla.id_silla === id))
+      .filter(
+        (silla): silla is SillaMapa => Boolean(silla) && silla!.estado === "LIBRE",
+      );
+
+    lastAppliedSeats.current = sillasParam;
+    setSelectedSeats(preselected);
+    replace(preselected.map(() => ({ nombre: "", documento: "" })));
+  }, [viajeQuery.data, sillasParam, replace]);
+
+  const compraMutation = useMutation({
+    mutationFn: api.createCompra,
+    onSuccess: (data) => {
+      setCompra(data);
+      setSelectionError(null);
+      queryClient.invalidateQueries({ queryKey: ["viaje", viajeId] });
+    },
+  });
+
+  const pagoMutation = useMutation({
+    mutationFn: async () => {
+      if (!compra) throw new Error("La compra no está lista");
+      if (metodo === "TARJETA") {
+        const data = await cardForm.trigger();
+        if (!data) throw new Error("Revise los datos de la tarjeta");
+        const values = cardForm.getValues();
+        return api.payTarjeta({
+          id_compra: compra.id_compra,
+          token_tarjeta: values.token_tarjeta,
+          ultimos4: values.ultimos4,
+          franquicia: values.franquicia,
+        });
+      }
+      const data = await pseForm.trigger();
+      if (!data) throw new Error("Revise los datos de PSE");
+      const values = pseForm.getValues();
+      return api.payPse({
+        id_compra: compra.id_compra,
+        banco: values.banco,
+        referencia_pse: values.referencia_pse,
+      });
+    },
+    onSuccess: (data) => {
+      setPago(data);
+      queryClient.invalidateQueries({ queryKey: ["tiquetes"] });
+      queryClient.invalidateQueries({ queryKey: ["viaje", viajeId] });
+    },
+  });
+
+  const expiration = compra?.reservas[0]?.fecha_hora_expiracion;
+  const remaining = useCountdown(expiration);
+
+  if (!Number.isFinite(viajeId) || viajeId <= 0) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <ErrorState message="Falta el identificador del viaje en la URL. Vuelva a buscar un viaje." />
+      </div>
+    );
+  }
+
+  if (viajeQuery.isLoading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <LoadingState message="Preparando la compra…" />
+      </div>
+    );
+  }
+
+  if (viajeQuery.isError || !viajeQuery.data) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <ErrorState
+          message={
+            viajeQuery.error instanceof Error
+              ? viajeQuery.error.message
+              : "No se encontró el viaje"
+          }
+        />
+      </div>
+    );
+  }
+
+  const viaje = viajeQuery.data;
+  const total = Number(viaje.precio_pasaje) * selectedSeats.length;
+  const totalCompra = compra ? Number(compra.total) : total;
+
+  const removeSeat = (silla: SillaMapa, index: number) => {
+    setSelectedSeats((current) =>
+      current.filter((item) => item.id_silla !== silla.id_silla),
+    );
+    remove(index);
+  };
+
+  const onSubmitCompra = (data: CompraForm) => {
+    if (selectedSeats.length === 0) {
+      setSelectionError("Seleccione al menos una silla antes de continuar.");
+      return;
+    }
+    if (data.pasajeros.length !== selectedSeats.length) {
+      setSelectionError(
+        "La cantidad de pasajeros no coincide con las sillas seleccionadas.",
+      );
+      return;
+    }
+    compraMutation.mutate({
+      id_viaje: viaje.id_viaje,
+      pasajeros: data.pasajeros.map((pasajero, index) => ({
+        ...pasajero,
+        id_silla: selectedSeats[index].id_silla,
+      })),
+    });
+  };
+
+  return (
+    <div>
+      {compra && (
+        <div
+          className={`border-y ${
+            remaining > 0
+              ? "border-amber-200 bg-amber-50"
+              : "border-red-200 bg-red-50"
+          }`}
+        >
+          <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-2 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+            <p className="flex items-center gap-3 font-display text-lg font-bold text-navy-900">
+              <ClockIcon
+                className={`h-7 w-7 ${
+                  remaining > 0 ? "text-brand" : "text-red-600"
+                }`}
+              />
+              Tiempo restante para completar el pago:
+            </p>
+            <p
+              className={`font-display text-3xl font-bold tabular-nums ${
+                remaining > 0 ? "text-brand" : "text-red-600"
+              }`}
+              aria-live="polite"
+            >
+              {formatCountdown(remaining)}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <SearchSummary
+          origen={viaje.origen}
+          destino={viaje.destino}
+          fecha={formatDateTime(viaje.fecha_hora_salida)}
+          modifyTo={`/viajes/${viaje.id_viaje}`}
+        />
+
+        <div className="mt-7">
+          <h1 className="section-title">Finaliza tu compra</h1>
+          <p className="section-subtitle">
+            {compra
+              ? "Completa el pago simulado antes de que venza la reserva."
+              : "Revisa los datos de los pasajeros y reserva tus sillas."}
+          </p>
+        </div>
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="space-y-6">
+            {!compra && (
+              <section className="card">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold text-navy-900">
+                      Pasajeros
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      Un pasajero por cada silla seleccionada.
+                    </p>
+                  </div>
+                  <Link
+                    to={`/viajes/${viaje.id_viaje}`}
+                    className="text-sm font-semibold text-navy-900 underline decoration-brand decoration-2 underline-offset-4"
+                  >
+                    Cambiar sillas
+                  </Link>
+                </div>
+
+                {selectedSeats.length === 0 ? (
+                  <div className="mt-5 rounded-lg bg-surface p-5 text-sm text-slate-600">
+                    No has seleccionado sillas.{" "}
+                    <Link
+                      to={`/viajes/${viaje.id_viaje}`}
+                      className="font-semibold text-brand-dark underline"
+                    >
+                      Selecciona tus sillas
+                    </Link>{" "}
+                    para continuar.
+                  </div>
+                ) : (
+                  <div className="mt-5 space-y-5">
+                    {fields.map((field, index) => (
+                      <div
+                        key={field.id}
+                        className="border-b border-line pb-5 last:border-0 last:pb-0"
+                      >
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-display text-lg font-bold text-navy-900">
+                              Pasajero {index + 1}
+                            </h3>
+                            <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-800">
+                              Silla {selectedSeats[index]?.numero ?? "—"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="text-xs font-semibold text-red-600 hover:underline"
+                            onClick={() =>
+                              removeSeat(selectedSeats[index], index)
+                            }
+                          >
+                            Quitar silla
+                          </button>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor={`pasajeros.${index}.nombre`}
+                              className="label-field"
+                            >
+                              Nombre completo
+                            </label>
+                            <input
+                              id={`pasajeros.${index}.nombre`}
+                              className="input-field"
+                              placeholder="Ingresa el nombre completo"
+                              {...register(`pasajeros.${index}.nombre`)}
+                            />
+                            {errors.pasajeros?.[index]?.nombre && (
+                              <p className="field-error">
+                                {errors.pasajeros[index]?.nombre?.message}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label
+                              htmlFor={`pasajeros.${index}.documento`}
+                              className="label-field"
+                            >
+                              Documento de identidad
+                            </label>
+                            <input
+                              id={`pasajeros.${index}.documento`}
+                              className="input-field"
+                              placeholder="Ingresa el número de documento"
+                              {...register(`pasajeros.${index}.documento`)}
+                            />
+                            {errors.pasajeros?.[index]?.documento && (
+                              <p className="field-error">
+                                {errors.pasajeros[index]?.documento?.message}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectionError && (
+                  <p className="mt-4 text-sm font-medium text-red-600" role="alert">
+                    {selectionError}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {compra && (
+              <>
+                <section className="card">
+                  <h2 className="font-display text-2xl font-bold text-navy-900">
+                    Pasajeros
+                  </h2>
+                  <div className="mt-4 space-y-3">
+                    {compra.pasajeros.map((pasajero, index) => {
+                      const reserva = compra.reservas[index];
+                      return (
+                        <div
+                          key={pasajero.id_pasajero}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface px-4 py-3"
+                        >
+                          <div>
+                            <p className="font-semibold text-navy-900">
+                              {pasajero.nombre}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              Documento {pasajero.documento}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-navy-900 ring-1 ring-line">
+                            Silla {reserva?.numero_silla ?? reserva?.id_silla}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {!pago ? (
+                  <section className="card">
+                    <h2 className="font-display text-2xl font-bold text-navy-900">
+                      Método de pago
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      Ambos métodos son simulados. No se procesan cobros reales.
+                    </p>
+
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {(
+                        [
+                          { id: "TARJETA", label: "Tarjeta (simulada)" },
+                          { id: "PSE", label: "PSE (simulado)" },
+                        ] as const
+                      ).map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className={`flex items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm font-semibold transition ${
+                            metodo === option.id
+                              ? "border-navy-900 bg-sky-50 text-navy-900 ring-1 ring-navy-900"
+                              : "border-line bg-white text-slate-700 hover:border-navy-700"
+                          }`}
+                          onClick={() => setMetodo(option.id)}
+                          aria-pressed={metodo === option.id}
+                        >
+                          <span
+                            className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+                              metodo === option.id
+                                ? "border-navy-900"
+                                : "border-slate-300"
+                            }`}
+                          >
+                            {metodo === option.id && (
+                              <span className="h-2.5 w-2.5 rounded-full bg-navy-900" />
+                            )}
+                          </span>
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <form
+                      id="payment-form"
+                      className="mt-5"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        pagoMutation.mutate();
+                      }}
+                    >
+                      {metodo === "TARJETA" ? (
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <div className="sm:col-span-3">
+                            <label htmlFor="token_tarjeta" className="label-field">
+                              Token de tarjeta simulada
+                            </label>
+                            <input
+                              id="token_tarjeta"
+                              className="input-field"
+                              {...cardForm.register("token_tarjeta")}
+                            />
+                            {cardForm.formState.errors.token_tarjeta && (
+                              <p className="field-error">
+                                {cardForm.formState.errors.token_tarjeta.message}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label htmlFor="ultimos4" className="label-field">
+                              Últimos 4 dígitos
+                            </label>
+                            <input
+                              id="ultimos4"
+                              inputMode="numeric"
+                              maxLength={4}
+                              className="input-field"
+                              {...cardForm.register("ultimos4")}
+                            />
+                            {cardForm.formState.errors.ultimos4 && (
+                              <p className="field-error">
+                                {cardForm.formState.errors.ultimos4.message}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label htmlFor="franquicia" className="label-field">
+                              Franquicia
+                            </label>
+                            <input
+                              id="franquicia"
+                              className="input-field"
+                              {...cardForm.register("franquicia")}
+                            />
+                            {cardForm.formState.errors.franquicia && (
+                              <p className="field-error">
+                                {cardForm.formState.errors.franquicia.message}
+                              </p>
+                            )}
+                          </div>
+                          <p className="flex items-start gap-2 text-xs leading-relaxed text-slate-500 sm:col-span-3">
+                            <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                            No se solicita número completo ni CVV. Para probar un
+                            rechazo use últimos 4 “0000” o un token con “RECHAZ”.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor="banco" className="label-field">
+                              Banco
+                            </label>
+                            <input
+                              id="banco"
+                              className="input-field"
+                              {...pseForm.register("banco")}
+                            />
+                            {pseForm.formState.errors.banco && (
+                              <p className="field-error">
+                                {pseForm.formState.errors.banco.message}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="referencia_pse"
+                              className="label-field"
+                            >
+                              Referencia PSE
+                            </label>
+                            <input
+                              id="referencia_pse"
+                              className="input-field"
+                              {...pseForm.register("referencia_pse")}
+                            />
+                            {pseForm.formState.errors.referencia_pse && (
+                              <p className="field-error">
+                                {pseForm.formState.errors.referencia_pse.message}
+                              </p>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 sm:col-span-2">
+                            Pago PSE simulado. No se conecta con una entidad
+                            bancaria real.
+                          </p>
+                        </div>
+                      )}
+                    </form>
+                  </section>
+                ) : (
+                  <section
+                    className={`card ${
+                      pago.estado === "APROBADO"
+                        ? "border-emerald-200 bg-emerald-50"
+                        : "border-red-200 bg-red-50"
+                    }`}
+                    role="status"
+                  >
+                    <div className="flex items-start gap-3">
+                      {pago.estado === "APROBADO" ? (
+                        <CheckCircleIcon className="h-8 w-8 shrink-0 text-emerald-700" />
+                      ) : (
+                        <AlertTriangleIcon className="h-8 w-8 shrink-0 text-red-600" />
+                      )}
+                      <div>
+                        <h2 className="font-display text-2xl font-bold text-navy-900">
+                          Pago {pago.estado.toLowerCase()}
+                        </h2>
+                        <p className="mt-1 text-sm text-slate-700">
+                          {pago.mensaje} · Referencia {pago.referencia_pasarela}
+                        </p>
+                        {pago.estado === "APROBADO" ? (
+                          <Link
+                            to="/mis-tiquetes"
+                            className="mt-4 inline-flex font-semibold text-navy-900 underline decoration-brand decoration-2 underline-offset-4"
+                          >
+                            Ver mis tiquetes
+                          </Link>
+                        ) : (
+                          <p className="mt-3 text-sm text-slate-600">
+                            La compra quedó rechazada y las sillas fueron
+                            liberadas.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+
+          <aside className="h-fit rounded-xl border border-line bg-white p-6 shadow-sm lg:sticky lg:top-24">
+            <h2 className="font-display text-2xl font-bold text-navy-900">
+              Resumen de compra
+            </h2>
+
+            <div className="mt-4 space-y-2 border-b border-line pb-4 text-sm">
+              {compra
+                ? compra.reservas.map((reserva) => (
+                    <div
+                      key={reserva.id_reserva}
+                      className="flex justify-between gap-3"
+                    >
+                      <span className="flex items-center gap-2 text-slate-700">
+                        <SeatIcon className="h-4 w-4 text-emerald-700" />
+                        Silla {reserva.numero_silla ?? reserva.id_silla}
+                      </span>
+                      <span className="font-medium text-navy-900">
+                        {formatMoney(viaje.precio_pasaje)}
+                      </span>
+                    </div>
+                  ))
+                : selectedSeats.map((silla) => (
+                    <div key={silla.id_silla} className="flex justify-between gap-3">
+                      <span className="flex items-center gap-2 text-slate-700">
+                        <SeatIcon className="h-4 w-4 text-emerald-700" />
+                        Silla {silla.numero}
+                      </span>
+                      <span className="font-medium text-navy-900">
+                        {formatMoney(viaje.precio_pasaje)}
+                      </span>
+                    </div>
+                  ))}
+            </div>
+
+            <div className="mt-4 flex items-end justify-between">
+              <span className="font-display text-lg font-bold text-navy-900">
+                Total
+              </span>
+              <span className="font-display text-3xl font-bold text-navy-900">
+                {formatMoney(compra ? totalCompra : total)}
+              </span>
+            </div>
+
+            {!compra ? (
+              <button
+                type="button"
+                className="btn-primary mt-5 w-full"
+                disabled={
+                  selectedSeats.length === 0 || compraMutation.isPending
+                }
+                onClick={handleSubmit(onSubmitCompra)}
+              >
+                {compraMutation.isPending
+                  ? "Reservando…"
+                  : "Reservar sillas y continuar"}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                form="payment-form"
+                className="btn-primary mt-5 w-full"
+                disabled={
+                  pago !== null || remaining === 0 || pagoMutation.isPending
+                }
+              >
+                {pagoMutation.isPending
+                  ? "Procesando pago…"
+                  : "Confirmar pago simulado"}
+              </button>
+            )}
+
+            <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-slate-500">
+              <ClockIcon className="mt-0.5 h-4 w-4 shrink-0 text-navy-900" />
+              {compra
+                ? remaining === 0
+                  ? "La reserva venció. Vuelve a seleccionar las sillas para intentarlo de nuevo."
+                  : "La reserva vence a los 10 minutos. Si vence, las sillas se liberan."
+                : "La reserva de 10 minutos se activa al confirmar esta compra."}
+            </p>
+
+            {compraMutation.isError && (
+              <p className="mt-3 text-sm font-medium text-red-600" role="alert">
+                {compraMutation.error instanceof Error
+                  ? compraMutation.error.message
+                  : "No fue posible crear la reserva"}
+              </p>
+            )}
+            {pagoMutation.isError && (
+              <p className="mt-3 text-sm font-medium text-red-600" role="alert">
+                {pagoMutation.error instanceof Error
+                  ? pagoMutation.error.message
+                  : "No fue posible procesar el pago"}
+              </p>
+            )}
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}

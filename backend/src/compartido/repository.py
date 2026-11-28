@@ -1,0 +1,9 @@
+"""Acceso mínimo a la base de datos para verificación de salud."""
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+async def ping(session: AsyncSession) -> bool:
+    result = await session.execute(text("SELECT 1"))
+    return result.scalar_one() == 1
