@@ -42,6 +42,11 @@ class PendingFeatureError(DomainError):
     code = "pendiente"
 
 
+class InvalidGoogleTokenInputError(DomainError):
+    status_code = 422
+    code = "token_google_invalido"
+
+
 class DatabaseUnavailableError(DomainError):
     status_code = 503
     code = "base_datos_no_disponible"

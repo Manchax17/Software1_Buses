@@ -30,6 +30,30 @@ class CiudadOut(BaseModel):
     estado: EstadoGeneral
 
 
+class MunicipioOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id_ciudad: int
+    nombre: str
+    departamento: str
+    codigo_dane: str | None = Field(default=None, pattern=r"^[0-9]{5}$")
+    latitud: float | None = Field(default=None, ge=-90, le=90)
+    longitud: float | None = Field(default=None, ge=-180, le=180)
+
+
+class MunicipioQuery(BaseModel):
+    q: str | None = Field(default=None, min_length=1, max_length=100, description="Buscar por nombre.")
+    departamento: str | None = Field(default=None, min_length=1, max_length=100)
+    lat: float | None = Field(default=None, ge=-90, le=90, description="Latitud para ordenar por cercanía; requiere lon.")
+    lon: float | None = Field(default=None, ge=-180, le=180, description="Longitud para ordenar por cercanía; requiere lat.")
+
+    @model_validator(mode="after")
+    def validar_par_coordenadas(self) -> "MunicipioQuery":
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError("lat y lon deben proporcionarse juntos")
+        return self
+
+
 class RutaCreate(BaseModel):
     id_origen: int = Field(gt=0)
     id_destino: int = Field(gt=0)

@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Identity,
     Index,
@@ -32,13 +33,26 @@ from compartido.enums import (
 
 class Ciudad(Base):
     __tablename__ = "ciudad"
-    __table_args__ = (UniqueConstraint("nombre", "departamento", name="uq_ciudad_nombre_depto"),)
+    __table_args__ = (
+        UniqueConstraint("nombre", "departamento", name="uq_ciudad_nombre_depto"),
+        UniqueConstraint("codigo_dane", name="uq_ciudad_codigo_dane"),
+        CheckConstraint("codigo_dane ~ '^[0-9]{5}$'", name="codigo_dane"),
+        CheckConstraint(
+            "(latitud IS NULL AND longitud IS NULL) OR "
+            "(latitud IS NOT NULL AND longitud IS NOT NULL AND "
+            "latitud BETWEEN -90 AND 90 AND longitud BETWEEN -180 AND 180)",
+            name="coordenadas",
+        ),
+    )
 
     id_ciudad: Mapped[int] = mapped_column(
         BigInteger, Identity(always=True), primary_key=True
     )
     nombre: Mapped[str] = mapped_column(String(100), nullable=False)
     departamento: Mapped[str] = mapped_column(String(100), nullable=False)
+    codigo_dane: Mapped[str | None] = mapped_column(String(5))
+    latitud: Mapped[float | None] = mapped_column(Float)
+    longitud: Mapped[float | None] = mapped_column(Float)
     estado: Mapped[EstadoGeneral] = mapped_column(
         Enum(EstadoGeneral, name="estado_general", values_callable=enum_values),
         nullable=False,
