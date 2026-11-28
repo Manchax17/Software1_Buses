@@ -1,19 +1,17 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
-import { ErrorState, LoadingState } from "../components/Feedback";
+import { ErrorState, LoadingState, PendingNotice } from "../components/Feedback";
 import {
   AlertTriangleIcon,
-  CalendarIcon,
-  ClipboardListIcon,
   PlusIcon,
   SearchIcon,
 } from "../components/Icons";
 import { StatusBadge } from "../components/StatusBadge";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, isPendingFeature } from "../lib/api";
 import {
   formatDateTime,
   formatMoney,
@@ -50,9 +48,33 @@ const ESTADOS: EstadoViaje[] = [
   "CANCELADO",
 ];
 
+const normalizeCity = (value: string) =>
+  value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
+const matchesCity = (text: string, name: string) =>
+  normalizeCity(name).includes(normalizeCity(text));
+
+function PendingCatalogue({ name, retry, fetching }: {
+  name: string;
+  retry: () => void;
+  fetching: boolean;
+}) {
+  return (
+    <div className="mt-2">
+      <div id={`catalogo-${name}-pendiente`}>
+        <PendingNotice message={`El catálogo de ${name} aún no está disponible. Puedes conservar los datos del viaje y volver a consultarlo.`} />
+      </div>
+      <button type="button" className="btn-secondary mt-2" onClick={retry} disabled={fetching}>
+        Reintentar consulta de {name}
+      </button>
+    </div>
+  );
+}
+
 export function AdminTripsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [origin, setOrigin] = useState("");
+  const [destination, setDestination] = useState("");
 
   const viajesQuery = useQuery({
     queryKey: ["admin-viajes"],
@@ -73,6 +95,7 @@ export function AdminTripsPage() {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     formState: { errors },
@@ -89,6 +112,14 @@ export function AdminTripsPage() {
     },
   });
 
+  const selectedRouteId = useWatch({ control, name: "id_ruta" });
+  const routeOptions = rutasQuery.data?.filter((ruta) =>
+    ruta.id_ruta === selectedRouteId || (
+      matchesCity(origin, ruta.origen) &&
+      matchesCity(destination, ruta.destino)
+    ),
+  );
+
   const createMutation = useMutation({
     mutationFn: (data: ViajeForm) =>
       api.adminCreateViaje({
@@ -101,7 +132,6 @@ export function AdminTripsPage() {
         fecha_hora_llegada: toIsoFromBogotaInput(
           `${data.fecha}T${data.hora_llegada}`,
         ),
-        precio_pasaje: data.precio.toFixed(2),
       }),
     onSuccess: () => {
       reset({
@@ -149,29 +179,6 @@ export function AdminTripsPage() {
         </p>
       </div>
 
-      <div className="mt-6 flex gap-1 rounded-xl border border-line bg-white p-1 shadow-sm">
-        <button
-          type="button"
-          className="flex flex-1 items-center justify-center gap-2 rounded-lg border-b-[3px] border-navy-900 bg-surface px-4 py-3 text-sm font-bold text-navy-900"
-          aria-current="page"
-        >
-          <ClipboardListIcon className="h-5 w-5" />
-          Vista de lista
-        </button>
-        <button
-          type="button"
-          disabled
-          title="Calendario disponible en una próxima entrega"
-          className="flex flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold text-slate-400"
-        >
-          <CalendarIcon className="h-5 w-5" />
-          Calendario
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
-            Pronto
-          </span>
-        </button>
-      </div>
-
       <section className="card mt-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-2xl font-bold text-navy-900">
@@ -180,6 +187,37 @@ export function AdminTripsPage() {
           <span className="hidden text-xs text-slate-500 sm:block">
             Hora local de Bogotá (UTC-5)
           </span>
+        </div>
+
+        <div role="group" aria-labelledby="filtros-ruta" className="mt-5">
+          <p id="filtros-ruta" className="mb-3 text-sm text-slate-600">
+            Filtra las rutas por ciudad de origen o destino. Los filtros no cambian una ruta ya seleccionada.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label htmlFor="filtro-origen" className="label-field">Origen</label>
+              <input
+                id="filtro-origen"
+                type="text"
+                className="input-field"
+                value={origin}
+                onChange={(event) => setOrigin(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="filtro-destino" className="label-field">Destino</label>
+              <input
+                id="filtro-destino"
+                type="text"
+                className="input-field"
+                value={destination}
+                onChange={(event) => setDestination(event.target.value)}
+              />
+            </div>
+          </div>
+          {routeOptions?.length === 0 && (origin.trim() || destination.trim()) && (
+            <p className="text-sm text-slate-600" role="status">No hay rutas para estos filtros. Cambia o borra el origen o el destino.</p>
+          )}
         </div>
 
         <form
@@ -193,15 +231,19 @@ export function AdminTripsPage() {
             <select
               id="viaje_ruta"
               className="input-field"
+              aria-describedby={isPendingFeature(rutasQuery.error) ? "catalogo-rutas-pendiente" : undefined}
               {...register("id_ruta", { valueAsNumber: true })}
             >
               <option value={0}>Seleccione una ruta…</option>
-              {rutasQuery.data?.map((ruta) => (
+              {routeOptions?.map((ruta) => (
                 <option key={ruta.id_ruta} value={ruta.id_ruta}>
                   {ruta.origen} → {ruta.destino} ({formatMoney(ruta.tarifa_base)})
                 </option>
               ))}
             </select>
+            {isPendingFeature(rutasQuery.error) && (
+              <PendingCatalogue name="rutas" retry={() => void rutasQuery.refetch()} fetching={rutasQuery.isFetching} />
+            )}
             {errors.id_ruta && (
               <p className="field-error">{errors.id_ruta.message}</p>
             )}
@@ -259,6 +301,7 @@ export function AdminTripsPage() {
             <select
               id="viaje_bus"
               className="input-field"
+              aria-describedby={isPendingFeature(busesQuery.error) ? "catalogo-buses-pendiente" : undefined}
               {...register("id_bus", { valueAsNumber: true })}
             >
               <option value={0}>Seleccione un bus…</option>
@@ -268,6 +311,9 @@ export function AdminTripsPage() {
                 </option>
               ))}
             </select>
+            {isPendingFeature(busesQuery.error) && (
+              <PendingCatalogue name="buses" retry={() => void busesQuery.refetch()} fetching={busesQuery.isFetching} />
+            )}
             {errors.id_bus && (
               <p className="field-error">{errors.id_bus.message}</p>
             )}
@@ -280,6 +326,7 @@ export function AdminTripsPage() {
             <select
               id="viaje_conductor"
               className="input-field"
+              aria-describedby={isPendingFeature(conductoresQuery.error) ? "catalogo-conductores-pendiente" : undefined}
               {...register("id_conductor", { valueAsNumber: true })}
             >
               <option value={0}>Seleccione un conductor…</option>
@@ -292,6 +339,9 @@ export function AdminTripsPage() {
                 </option>
               ))}
             </select>
+            {isPendingFeature(conductoresQuery.error) && (
+              <PendingCatalogue name="conductores" retry={() => void conductoresQuery.refetch()} fetching={conductoresQuery.isFetching} />
+            )}
             {errors.id_conductor && (
               <p className="field-error">{errors.id_conductor.message}</p>
             )}
@@ -470,7 +520,6 @@ export function AdminTripsPage() {
 
         <p className="mt-3 border-t border-line pt-3 text-xs text-slate-500">
           Mostrando {filtered.length} de {viajesQuery.data?.length ?? 0} viajes.
-          El calendario y la edición avanzada quedan pendientes de contrato.
         </p>
       </section>
     </div>

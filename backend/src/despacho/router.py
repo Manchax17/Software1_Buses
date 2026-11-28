@@ -28,11 +28,8 @@ admin_router = APIRouter(prefix="/admin", tags=["administración"])
 
 
 @router.get("/ciudades", response_model=list[CiudadOut], summary="Listar ciudades")
-async def ciudades(
-    solo_activas: bool = Query(default=True),
-    session: AsyncSession = Depends(get_session),
-) -> list[CiudadOut]:
-    rows = await service.listar_ciudades(session, solo_activas)
+async def ciudades(session: AsyncSession = Depends(get_session)) -> list[CiudadOut]:
+    rows = await service.listar_ciudades(session)
     return [CiudadOut.model_validate(row) for row in rows]
 
 

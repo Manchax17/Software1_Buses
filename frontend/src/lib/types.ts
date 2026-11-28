@@ -26,10 +26,8 @@ export interface Usuario {
   id_usuario: number;
   nombre: string;
   correo: string;
-  telefono: string | null;
   rol: Rol;
   estado: EstadoGeneral;
-  creado_en: string;
 }
 
 export interface TokenResponse {
@@ -41,8 +39,6 @@ export interface TokenResponse {
 export interface Ciudad {
   id_ciudad: number;
   nombre: string;
-  departamento: string;
-  estado: EstadoGeneral;
 }
 
 export interface Ruta {
@@ -60,7 +56,6 @@ export interface Ruta {
 export interface Bus {
   id_bus: number;
   placa: string;
-  modelo: string | null;
   capacidad: number;
   estado: EstadoBus;
 }
@@ -70,7 +65,6 @@ export interface Conductor {
   documento: string;
   nombre: string;
   licencia: string;
-  telefono: string | null;
   estado: EstadoGeneral;
 }
 
@@ -81,7 +75,6 @@ export interface Viaje {
   destino: string;
   fecha_hora_salida: string;
   fecha_hora_llegada: string;
-  precio_pasaje: string;
   estado: EstadoViaje;
   id_bus: number;
   placa_bus: string;
@@ -94,7 +87,6 @@ export interface Viaje {
 export interface SillaMapa {
   id_silla: number;
   numero: string;
-  ubicacion: string | null;
   estado: EstadoSillaMapa;
 }
 

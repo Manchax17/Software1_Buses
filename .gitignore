@@ -1,7 +1,8 @@
-# Entornos y secretos
+# Entornos locales y secretos (en cualquier nivel del monorepo)
+**/.env
+**/.env.*
 .env
-.env.local
-.env.*.local
+.env.*
 
 # Datos persistentes locales de Docker
 postgres_data/

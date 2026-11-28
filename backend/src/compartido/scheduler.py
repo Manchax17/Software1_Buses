@@ -9,6 +9,9 @@ from ventas.service import expire_reservations
 
 logger = logging.getLogger(__name__)
 
+# TODO (Raúl Duván): habilitar el job cuando expire_reservations esté implementada.
+_EXPIRATION_READY = False
+
 scheduler: AsyncIOScheduler | None = None
 
 
@@ -22,10 +25,10 @@ async def _expire_job() -> None:
 
 
 def start_scheduler() -> AsyncIOScheduler | None:
-    """Inicia el job de liberación de reservas si está habilitado."""
+    """Inicia el job de liberación si está disponible y habilitado."""
 
     global scheduler
-    if not settings.scheduler_enabled:
+    if not settings.scheduler_enabled or not _EXPIRATION_READY:
         return None
     if scheduler is not None and scheduler.running:
         return scheduler

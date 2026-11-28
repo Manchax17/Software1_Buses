@@ -12,7 +12,6 @@ import { formatMoney } from "../lib/format";
 
 const ciudadSchema = z.object({
   nombre: z.string().trim().min(2, "Mínimo 2 caracteres").max(100),
-  departamento: z.string().trim().min(2, "Mínimo 2 caracteres").max(100),
 });
 
 const rutaSchema = z
@@ -33,16 +32,13 @@ const rutaSchema = z
 
 const busSchema = z.object({
   placa: z.string().trim().min(5, "Mínimo 5 caracteres").max(15),
-  modelo: z.string().trim().max(80).optional(),
   capacidad: z.number().int().min(1).max(60),
-  crear_sillas: z.boolean(),
 });
 
 const conductorSchema = z.object({
   documento: z.string().trim().min(5, "Mínimo 5 caracteres").max(30),
   nombre: z.string().trim().min(2, "Mínimo 2 caracteres").max(120),
   licencia: z.string().trim().min(3, "Mínimo 3 caracteres").max(40),
-  telefono: z.string().trim().max(30).optional(),
 });
 
 type CiudadForm = z.infer<typeof ciudadSchema>;
@@ -91,7 +87,7 @@ export function AdminResourcesPage() {
 
   const ciudadForm = useForm<CiudadForm>({
     resolver: zodResolver(ciudadSchema),
-    defaultValues: { nombre: "", departamento: "" },
+    defaultValues: { nombre: "" },
   });
   const rutaForm = useForm<RutaForm>({
     resolver: zodResolver(rutaSchema),
@@ -107,9 +103,7 @@ export function AdminResourcesPage() {
     resolver: zodResolver(busSchema),
     defaultValues: {
       placa: "",
-      modelo: "",
       capacidad: 20,
-      crear_sillas: true,
     },
   });
   const conductorForm = useForm<ConductorForm>({
@@ -118,7 +112,6 @@ export function AdminResourcesPage() {
       documento: "",
       nombre: "",
       licencia: "",
-      telefono: "",
     },
   });
 
@@ -151,13 +144,7 @@ export function AdminResourcesPage() {
     },
   });
   const busMutation = useMutation({
-    mutationFn: (data: BusForm) =>
-      api.adminCreateBus({
-        placa: data.placa,
-        modelo: data.modelo || undefined,
-        capacidad: data.capacidad,
-        crear_sillas: data.crear_sillas,
-      }),
+    mutationFn: api.adminCreateBus,
     onSuccess: () => {
       busForm.reset();
       queryClient.invalidateQueries({ queryKey: ["buses"] });
@@ -165,13 +152,7 @@ export function AdminResourcesPage() {
     },
   });
   const conductorMutation = useMutation({
-    mutationFn: (data: ConductorForm) =>
-      api.adminCreateConductor({
-        documento: data.documento,
-        nombre: data.nombre,
-        licencia: data.licencia,
-        telefono: data.telefono || undefined,
-      }),
+    mutationFn: api.adminCreateConductor,
     onSuccess: () => {
       conductorForm.reset();
       queryClient.invalidateQueries({ queryKey: ["conductores"] });
@@ -215,22 +196,6 @@ export function AdminResourcesPage() {
             {ciudadForm.formState.errors.nombre && (
               <p className="field-error">
                 {ciudadForm.formState.errors.nombre.message}
-              </p>
-            )}
-          </div>
-          <div>
-            <label htmlFor="ciudad_departamento" className="label-field">
-              Departamento
-            </label>
-            <input
-              id="ciudad_departamento"
-              className="input-field"
-              placeholder="Ej. Santander"
-              {...ciudadForm.register("departamento")}
-            />
-            {ciudadForm.formState.errors.departamento && (
-              <p className="field-error">
-                {ciudadForm.formState.errors.departamento.message}
               </p>
             )}
           </div>
@@ -381,17 +346,6 @@ export function AdminResourcesPage() {
             )}
           </div>
           <div>
-            <label htmlFor="bus_modelo" className="label-field">
-              Modelo (opcional)
-            </label>
-            <input
-              id="bus_modelo"
-              className="input-field"
-              placeholder="Marcopolo Paradiso"
-              {...busForm.register("modelo")}
-            />
-          </div>
-          <div>
             <label htmlFor="bus_capacidad" className="label-field">
               Capacidad
             </label>
@@ -407,14 +361,6 @@ export function AdminResourcesPage() {
               <p className="field-error">{busForm.formState.errors.capacidad.message}</p>
             )}
           </div>
-          <label className="flex items-end gap-2 pb-2 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 accent-brand"
-              {...busForm.register("crear_sillas")}
-            />
-            Crear sillas automáticamente
-          </label>
           <div className="flex gap-2 sm:col-span-2">
             <button type="submit" className="btn-primary" disabled={busMutation.isPending}>
               {busMutation.isPending ? "Guardando…" : "Crear bus"}
@@ -477,16 +423,6 @@ export function AdminResourcesPage() {
             </p>
           )}
         </div>
-        <div>
-          <label htmlFor="conductor_telefono" className="label-field">
-            Teléfono (opcional)
-          </label>
-          <input
-            id="conductor_telefono"
-            className="input-field"
-            {...conductorForm.register("telefono")}
-          />
-        </div>
         <div className="flex gap-2 sm:col-span-2">
           <button
             type="submit"
@@ -507,9 +443,7 @@ export function AdminResourcesPage() {
 
   const filteredCiudades =
     ciudadesQuery.data?.filter((ciudad) =>
-      `${ciudad.nombre} ${ciudad.departamento}`
-        .toLowerCase()
-        .includes(normalizedSearch),
+      ciudad.nombre.toLowerCase().includes(normalizedSearch),
     ) ?? [];
   const filteredRutas =
     rutasQuery.data?.filter((ruta) =>
@@ -519,7 +453,7 @@ export function AdminResourcesPage() {
     ) ?? [];
   const filteredBuses =
     busesQuery.data?.filter((bus) =>
-      `${bus.placa} ${bus.modelo ?? ""}`.toLowerCase().includes(normalizedSearch),
+      bus.placa.toLowerCase().includes(normalizedSearch),
     ) ?? [];
   const filteredConductores =
     conductoresQuery.data?.filter((conductor) =>
@@ -535,18 +469,12 @@ export function AdminResourcesPage() {
           <thead>
             <tr>
               <th className="table-head px-4 py-3">Ciudad</th>
-              <th className="table-head px-4 py-3">Departamento</th>
-              <th className="table-head px-4 py-3">Estado</th>
             </tr>
           </thead>
           <tbody>
             {filteredCiudades.map((ciudad) => (
               <tr key={ciudad.id_ciudad} className="hover:bg-surface/60">
                 <td className="table-cell font-semibold">{ciudad.nombre}</td>
-                <td className="table-cell">{ciudad.departamento}</td>
-                <td className="table-cell">
-                  <StatusBadge estado={ciudad.estado} />
-                </td>
               </tr>
             ))}
           </tbody>
@@ -592,7 +520,6 @@ export function AdminResourcesPage() {
             <tr>
               <th className="table-head px-4 py-3">Placa</th>
               <th className="table-head px-4 py-3">Capacidad</th>
-              <th className="table-head px-4 py-3">Modelo</th>
               <th className="table-head px-4 py-3">Estado</th>
             </tr>
           </thead>
@@ -601,7 +528,6 @@ export function AdminResourcesPage() {
               <tr key={bus.id_bus} className="hover:bg-surface/60">
                 <td className="table-cell font-semibold">{bus.placa}</td>
                 <td className="table-cell">{bus.capacidad} sillas</td>
-                <td className="table-cell">{bus.modelo ?? "—"}</td>
                 <td className="table-cell">
                   <StatusBadge estado={bus.estado} />
                 </td>
@@ -619,7 +545,6 @@ export function AdminResourcesPage() {
             <th className="table-head px-4 py-3">Nombre</th>
             <th className="table-head px-4 py-3">Documento</th>
             <th className="table-head px-4 py-3">Licencia</th>
-            <th className="table-head px-4 py-3">Teléfono</th>
             <th className="table-head px-4 py-3">Estado</th>
           </tr>
         </thead>
@@ -629,7 +554,6 @@ export function AdminResourcesPage() {
               <td className="table-cell font-semibold">{conductor.nombre}</td>
               <td className="table-cell">{conductor.documento}</td>
               <td className="table-cell">{conductor.licencia}</td>
-              <td className="table-cell">{conductor.telefono ?? "—"}</td>
               <td className="table-cell">
                 <StatusBadge estado={conductor.estado} />
               </td>
@@ -754,10 +678,6 @@ export function AdminResourcesPage() {
         <div className="flex flex-col gap-1 border-t border-line px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
           <span>
             Mostrando {count} de {total} registros.
-          </span>
-          <span>
-            Edición, eliminación y detalle de sillas requieren contratos de API
-            que aún no existen.
           </span>
         </div>
       </div>

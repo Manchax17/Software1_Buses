@@ -16,7 +16,7 @@ import {
   SeatIcon,
   ShieldCheckIcon,
 } from "../components/Icons";
-import { api } from "../lib/api";
+import { api, isPendingFeature } from "../lib/api";
 import { formatMoney } from "../lib/format";
 import type { Ruta } from "../lib/types";
 
@@ -174,43 +174,29 @@ export function HomePage() {
       <div className="relative z-10 mx-auto -mt-20 max-w-6xl px-4 sm:px-6">
         <form
           onSubmit={handleSubmit(onSubmit)}
-          className="grid gap-4 rounded-xl border border-line bg-white p-4 shadow-xl md:grid-cols-[1fr_1fr_1fr_auto] md:items-end md:p-5"
+          className="grid gap-4 rounded-xl border border-line bg-white p-4 shadow-xl md:grid-cols-[1fr_1fr_1fr_auto] md:items-start md:p-5"
         >
-          <div>
-            <label htmlFor="origen" className="label-field">
-              Origen
-            </label>
-            <div className="relative">
-              <MapPinIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
-              <input
-                id="origen"
-                className="input-field pl-10"
-                placeholder="Ciudad de origen"
-                {...register("origen")}
-              />
+          {(["origen", "destino"] as const).map((name) => (
+            <div key={name}>
+              <label htmlFor={name} className="label-field">
+                {name === "origen" ? "Origen" : "Destino"}
+              </label>
+              <div className="relative">
+                <MapPinIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
+                <input
+                  id={name}
+                  type="text"
+                  className="input-field pl-10"
+                  aria-invalid={Boolean(errors[name])}
+                  aria-describedby={errors[name] ? `${name}-error` : undefined}
+                  {...register(name)}
+                />
+              </div>
+              {errors[name] && (
+                <p id={`${name}-error`} className="field-error">{errors[name]?.message}</p>
+              )}
             </div>
-            {errors.origen && (
-              <p className="field-error">{errors.origen.message}</p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="destino" className="label-field">
-              Destino
-            </label>
-            <div className="relative">
-              <MapPinIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
-              <input
-                id="destino"
-                className="input-field pl-10"
-                placeholder="Ciudad de destino"
-                {...register("destino")}
-              />
-            </div>
-            {errors.destino && (
-              <p className="field-error">{errors.destino.message}</p>
-            )}
-          </div>
+          ))}
 
           <div>
             <label htmlFor="fecha" className="label-field">
@@ -227,7 +213,7 @@ export function HomePage() {
             </div>
           </div>
 
-          <button type="submit" className="btn-primary h-[46px] whitespace-nowrap">
+          <button type="submit" className="btn-primary h-[46px] whitespace-nowrap md:mt-[26px]">
             <SearchIcon className="h-4 w-4" />
             Buscar viajes
           </button>
@@ -252,8 +238,10 @@ export function HomePage() {
 
         {rutasQuery.isError && (
           <p className="mx-auto mt-8 max-w-xl rounded-xl border border-line bg-surface p-4 text-center text-sm text-slate-600">
-            No fue posible cargar las rutas destacadas. Puedes usar el buscador
-            para consultar los viajes disponibles.
+            {isPendingFeature(rutasQuery.error)
+              ? "Las rutas destacadas aún no están disponibles."
+              : "No fue posible cargar las rutas destacadas."}{" "}
+            Puedes usar el buscador para consultar los viajes disponibles.
           </p>
         )}
 
@@ -281,7 +269,7 @@ export function HomePage() {
                 number: "01",
                 icon: SearchIcon,
                 title: "Busca tu viaje",
-                text: "Selecciona el origen, el destino y la fecha de tu viaje.",
+                text: "Escribe el origen y el destino y elige la fecha de tu viaje.",
               },
               {
                 number: "02",
@@ -362,7 +350,7 @@ export function HomePage() {
               ¿Listo para tu próximo viaje?
             </h2>
             <p className="mt-2 text-sm text-slate-300">
-              Consulta horarios y sillas disponibles en tiempo real.
+              Consulta horarios y sillas disponibles.
             </p>
           </div>
           <Link to="/viajes" className="btn-primary shrink-0">

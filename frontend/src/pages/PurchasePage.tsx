@@ -220,7 +220,8 @@ export function PurchasePage() {
   }
 
   const viaje = viajeQuery.data;
-  const total = Number(viaje.precio_pasaje) * selectedSeats.length;
+  // TODO (Raúl): calcular el total con tarifa_base de la ruta cuando el backend lo exponga en ViajeOut.
+  const total = 0;
   const totalCompra = compra ? Number(compra.total) : total;
 
   const removeSeat = (silla: SillaMapa, index: number) => {
@@ -649,7 +650,8 @@ export function PurchasePage() {
                         Silla {reserva.numero_silla ?? reserva.id_silla}
                       </span>
                       <span className="font-medium text-navy-900">
-                        {formatMoney(viaje.precio_pasaje)}
+                        {/* TODO (Raúl): mostrar precio por silla desde tarifa de ruta */}
+                        &mdash;
                       </span>
                     </div>
                   ))
@@ -660,7 +662,8 @@ export function PurchasePage() {
                         Silla {silla.numero}
                       </span>
                       <span className="font-medium text-navy-900">
-                        {formatMoney(viaje.precio_pasaje)}
+                        {/* TODO (Raúl): mostrar precio por silla desde tarifa de ruta */}
+                        &mdash;
                       </span>
                     </div>
                   ))}

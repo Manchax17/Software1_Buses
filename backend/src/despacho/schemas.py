@@ -18,7 +18,6 @@ EstadoSillaMapa = Literal["LIBRE", "RESERVADA", "OCUPADA", "INHABILITADA"]
 
 class CiudadCreate(BaseModel):
     nombre: str = Field(min_length=2, max_length=100)
-    departamento: str = Field(min_length=2, max_length=100)
 
 
 class CiudadOut(BaseModel):
@@ -26,8 +25,6 @@ class CiudadOut(BaseModel):
 
     id_ciudad: int
     nombre: str
-    departamento: str
-    estado: EstadoGeneral
 
 
 class RutaCreate(BaseModel):
@@ -58,7 +55,6 @@ class RutaOut(BaseModel):
 
 class BusCreate(BaseModel):
     placa: str = Field(min_length=5, max_length=15)
-    modelo: str | None = Field(default=None, max_length=80)
     capacidad: int = Field(gt=0, le=60)
     crear_sillas: bool = True
 
@@ -68,7 +64,6 @@ class BusOut(BaseModel):
 
     id_bus: int
     placa: str
-    modelo: str | None
     capacidad: int
     estado: EstadoBus
 
@@ -78,7 +73,6 @@ class SillaOut(BaseModel):
 
     id_silla: int
     numero: str
-    ubicacion: str | None
     estado: EstadoSilla
 
 
@@ -86,7 +80,6 @@ class ConductorCreate(BaseModel):
     documento: str = Field(min_length=5, max_length=30)
     nombre: str = Field(min_length=2, max_length=120)
     licencia: str = Field(min_length=3, max_length=40)
-    telefono: str | None = Field(default=None, max_length=30)
 
 
 class ConductorOut(BaseModel):
@@ -96,7 +89,6 @@ class ConductorOut(BaseModel):
     documento: str
     nombre: str
     licencia: str
-    telefono: str | None
     estado: EstadoGeneral
 
 
@@ -106,7 +98,6 @@ class ViajeCreate(BaseModel):
     id_conductor: int = Field(gt=0)
     fecha_hora_salida: datetime
     fecha_hora_llegada: datetime
-    precio_pasaje: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
 
     @model_validator(mode="after")
     def validar_fechas(self) -> "ViajeCreate":
@@ -122,7 +113,6 @@ class ViajeOut(BaseModel):
     destino: str
     fecha_hora_salida: datetime
     fecha_hora_llegada: datetime
-    precio_pasaje: Decimal
     estado: EstadoViaje
     id_bus: int
     placa_bus: str
@@ -135,7 +125,6 @@ class ViajeOut(BaseModel):
 class SillaMapaOut(BaseModel):
     id_silla: int
     numero: str
-    ubicacion: str | None
     estado: EstadoSillaMapa
 
 

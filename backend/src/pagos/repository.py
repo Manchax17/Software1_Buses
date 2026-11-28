@@ -1,32 +1,29 @@
-"""Acceso a datos del subsistema de pagos."""
+"""Acceso a datos de pagos.
 
-from sqlalchemy import select
+Responsable: Jefferson. Completar los TODO sin cambiar los contratos públicos.
+"""
+
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from ventas.models import Compra
+from compartido.exceptions import PendingFeatureError
 from pagos.models import Pago
+from ventas.models import Compra
+
+_PENDING_DETAIL = "Funcionalidad pendiente: pagos."
 
 
 async def get_compra_con_reservas(
     session: AsyncSession, compra_id: int
 ) -> Compra | None:
-    result = await session.execute(
-        select(Compra)
-        .where(Compra.id_compra == compra_id)
-        .options(selectinload(Compra.pasajeros), selectinload(Compra.reservas))
-    )
-    return result.scalar_one_or_none()
+    """TODO: Cargar la compra por ID junto con sus reservas y pasajeros."""
+    raise PendingFeatureError(_PENDING_DETAIL)
 
 
 async def get_pago_por_compra(session: AsyncSession, compra_id: int) -> Pago | None:
-    result = await session.execute(
-        select(Pago)
-        .where(Pago.id_compra == compra_id)
-        .options(selectinload(Pago.transacciones))
-    )
-    return result.scalar_one_or_none()
+    """TODO: Consultar el pago único de la compra e incluir sus transacciones."""
+    raise PendingFeatureError(_PENDING_DETAIL)
 
 
 async def get_pago(session: AsyncSession, pago_id: int) -> Pago | None:
-    return await session.get(Pago, pago_id)
+    """TODO: Consultar el pago por su clave primaria."""
+    raise PendingFeatureError(_PENDING_DETAIL)

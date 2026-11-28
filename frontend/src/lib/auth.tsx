@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, getStoredToken, setStoredToken } from "./api";
+import { api, getStoredToken, isPendingFeature, setStoredToken } from "./api";
 import type { Usuario } from "./types";
 
 const USER_KEY = "transporte_usuario";
@@ -17,6 +17,7 @@ type AuthContextValue = {
   user: Usuario | null;
   token: string | null;
   loading: boolean;
+  verificationPending: boolean;
   isAdmin: boolean;
   login: (token: string, user: Usuario) => void;
   logout: () => void;
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<Usuario | null>(() => readStoredUser());
   const [loading, setLoading] = useState(Boolean(getStoredToken()));
+  const [verificationPending, setVerificationPending] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -50,11 +52,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .me()
       .then((current) => {
         if (cancelled) return;
+        setVerificationPending(false);
         setUser(current);
         localStorage.setItem(USER_KEY, JSON.stringify(current));
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled) return;
+        if (isPendingFeature(error)) {
+          setVerificationPending(true);
+          return;
+        }
+        setVerificationPending(false);
         setStoredToken(null);
         localStorage.removeItem(USER_KEY);
         setToken(null);
@@ -69,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const login = useCallback((nextToken: string, nextUser: Usuario) => {
+    setVerificationPending(false);
     setStoredToken(nextToken);
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
     setToken(nextToken);
@@ -76,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    setVerificationPending(false);
     setStoredToken(null);
     localStorage.removeItem(USER_KEY);
     setToken(null);
@@ -87,11 +97,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       token,
       loading,
+      verificationPending,
       isAdmin: user?.rol === "ADMINISTRADOR",
       login,
       logout,
     }),
-    [user, token, loading, login, logout],
+    [user, token, loading, verificationPending, login, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
