@@ -24,7 +24,6 @@ const viaje: Viaje = {
   destino: "Pamplona",
   fecha_hora_salida: "2026-12-01T13:00:00Z",
   fecha_hora_llegada: "2026-12-01T16:30:00Z",
-  precio_pasaje: "45000.00",
   estado: "PROGRAMADO",
   id_bus: 1,
   placa_bus: "WXY-101",
@@ -37,10 +36,10 @@ const viaje: Viaje = {
 const detalle: ViajeDetalle = {
   ...viaje,
   sillas: [
-    { id_silla: 1, numero: "01", ubicacion: "VENTANA", estado: "LIBRE" },
-    { id_silla: 2, numero: "02", ubicacion: "PASILLO", estado: "OCUPADA" },
-    { id_silla: 3, numero: "03", ubicacion: "VENTANA", estado: "RESERVADA" },
-    { id_silla: 4, numero: "04", ubicacion: "PASILLO", estado: "INHABILITADA" },
+    { id_silla: 1, numero: "01", estado: "LIBRE" },
+    { id_silla: 2, numero: "02", estado: "OCUPADA" },
+    { id_silla: 3, numero: "03", estado: "RESERVADA" },
+    { id_silla: 4, numero: "04", estado: "INHABILITADA" },
   ],
 };
 
@@ -67,17 +66,13 @@ const admin: Usuario = {
   id_usuario: 1,
   nombre: "Admin de Prueba",
   correo: "admin@example.com",
-  telefono: null,
   rol: "ADMINISTRADOR",
   estado: "ACTIVO",
-  creado_en: "2026-01-01T00:00:00Z",
 };
 
 const ciudad: Ciudad = {
   id_ciudad: 1,
   nombre: "Bucaramanga",
-  departamento: "Santander",
-  estado: "ACTIVO",
 };
 
 const ruta: Ruta = {
@@ -95,7 +90,6 @@ const ruta: Ruta = {
 const bus: Bus = {
   id_bus: 1,
   placa: "WXY-101",
-  modelo: "Marcopolo",
   capacidad: 20,
   estado: "ACTIVO",
 };
@@ -105,7 +99,6 @@ const conductor: Conductor = {
   documento: "1090111222",
   nombre: "Carlos Mendoza",
   licencia: "C2-987654",
-  telefono: null,
   estado: "ACTIVO",
 };
 

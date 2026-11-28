@@ -8,7 +8,6 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
-    Float,
     ForeignKey,
     Identity,
     Index,
@@ -16,7 +15,6 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
-    func,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -33,31 +31,11 @@ from compartido.enums import (
 
 class Ciudad(Base):
     __tablename__ = "ciudad"
-    __table_args__ = (
-        UniqueConstraint("nombre", "departamento", name="uq_ciudad_nombre_depto"),
-        UniqueConstraint("codigo_dane", name="uq_ciudad_codigo_dane"),
-        CheckConstraint("codigo_dane ~ '^[0-9]{5}$'", name="codigo_dane"),
-        CheckConstraint(
-            "(latitud IS NULL AND longitud IS NULL) OR "
-            "(latitud IS NOT NULL AND longitud IS NOT NULL AND "
-            "latitud BETWEEN -90 AND 90 AND longitud BETWEEN -180 AND 180)",
-            name="coordenadas",
-        ),
-    )
 
     id_ciudad: Mapped[int] = mapped_column(
         BigInteger, Identity(always=True), primary_key=True
     )
-    nombre: Mapped[str] = mapped_column(String(100), nullable=False)
-    departamento: Mapped[str] = mapped_column(String(100), nullable=False)
-    codigo_dane: Mapped[str | None] = mapped_column(String(5))
-    latitud: Mapped[float | None] = mapped_column(Float)
-    longitud: Mapped[float | None] = mapped_column(Float)
-    estado: Mapped[EstadoGeneral] = mapped_column(
-        Enum(EstadoGeneral, name="estado_general", values_callable=enum_values),
-        nullable=False,
-        server_default=text("'ACTIVO'"),
-    )
+    nombre: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
 
 
 class Ruta(Base):
@@ -101,7 +79,6 @@ class Bus(Base):
         BigInteger, Identity(always=True), primary_key=True
     )
     placa: Mapped[str] = mapped_column(String(15), nullable=False, unique=True)
-    modelo: Mapped[str | None] = mapped_column(String(80))
     capacidad: Mapped[int] = mapped_column(Integer, nullable=False)
     estado: Mapped[EstadoBus] = mapped_column(
         Enum(EstadoBus, name="estado_bus", values_callable=enum_values),
@@ -125,7 +102,6 @@ class SillaBus(Base):
         BigInteger, ForeignKey("bus.id_bus", ondelete="CASCADE"), nullable=False
     )
     numero: Mapped[str] = mapped_column(String(10), nullable=False)
-    ubicacion: Mapped[str | None] = mapped_column(String(30))
     estado: Mapped[EstadoSilla] = mapped_column(
         Enum(EstadoSilla, name="estado_silla", values_callable=enum_values),
         nullable=False,
@@ -144,7 +120,6 @@ class Conductor(Base):
     documento: Mapped[str] = mapped_column(String(30), nullable=False, unique=True)
     nombre: Mapped[str] = mapped_column(String(120), nullable=False)
     licencia: Mapped[str] = mapped_column(String(40), nullable=False)
-    telefono: Mapped[str | None] = mapped_column(String(30))
     estado: Mapped[EstadoGeneral] = mapped_column(
         Enum(EstadoGeneral, name="estado_general", values_callable=enum_values),
         nullable=False,
@@ -158,7 +133,6 @@ class Viaje(Base):
         CheckConstraint(
             "fecha_hora_llegada > fecha_hora_salida", name="chk_viaje_fechas_validas"
         ),
-        CheckConstraint("precio_pasaje > 0", name="chk_viaje_precio_positivo"),
         Index(
             "idx_viaje_busqueda", "id_ruta", "fecha_hora_salida", "estado"
         ),
@@ -182,14 +156,10 @@ class Viaje(Base):
     fecha_hora_llegada: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    precio_pasaje: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     estado: Mapped[EstadoViaje] = mapped_column(
         Enum(EstadoViaje, name="estado_viaje", values_callable=enum_values),
         nullable=False,
         server_default=text("'PROGRAMADO'"),
-    )
-    creado_en: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
     ruta: Mapped[Ruta] = relationship()

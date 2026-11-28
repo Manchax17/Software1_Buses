@@ -2,20 +2,16 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { Link } from "react-router-dom";
 import { z } from "zod";
 
 import { ErrorState, LoadingState, PendingNotice } from "../components/Feedback";
 import {
   AlertTriangleIcon,
-  CalendarIcon,
-  ClipboardListIcon,
   PlusIcon,
   SearchIcon,
 } from "../components/Icons";
-import { MunicipalityCombobox } from "../components/MunicipalityCombobox";
 import { StatusBadge } from "../components/StatusBadge";
-import { ApiError, api, isPendingFeature, type Municipio } from "../lib/api";
+import { ApiError, api, isPendingFeature } from "../lib/api";
 import {
   formatDateTime,
   formatMoney,
@@ -52,11 +48,10 @@ const ESTADOS: EstadoViaje[] = [
   "CANCELADO",
 ];
 
-type RouteFilter = { text: string; municipality?: Municipio };
 const normalizeCity = (value: string) =>
   value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
-const matchesCity = ({ text, municipality }: RouteFilter, id: number, name: string) =>
-  municipality ? id === municipality.id_ciudad : normalizeCity(name).includes(normalizeCity(text));
+const matchesCity = (text: string, name: string) =>
+  normalizeCity(name).includes(normalizeCity(text));
 
 function PendingCatalogue({ name, retry, fetching }: {
   name: string;
@@ -78,8 +73,8 @@ function PendingCatalogue({ name, retry, fetching }: {
 export function AdminTripsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [origin, setOrigin] = useState<RouteFilter>({ text: "" });
-  const [destination, setDestination] = useState<RouteFilter>({ text: "" });
+  const [origin, setOrigin] = useState("");
+  const [destination, setDestination] = useState("");
 
   const viajesQuery = useQuery({
     queryKey: ["admin-viajes"],
@@ -120,8 +115,8 @@ export function AdminTripsPage() {
   const selectedRouteId = useWatch({ control, name: "id_ruta" });
   const routeOptions = rutasQuery.data?.filter((ruta) =>
     ruta.id_ruta === selectedRouteId || (
-      matchesCity(origin, ruta.id_origen, ruta.origen) &&
-      matchesCity(destination, ruta.id_destino, ruta.destino)
+      matchesCity(origin, ruta.origen) &&
+      matchesCity(destination, ruta.destino)
     ),
   );
 
@@ -137,7 +132,6 @@ export function AdminTripsPage() {
         fecha_hora_llegada: toIsoFromBogotaInput(
           `${data.fecha}T${data.hora_llegada}`,
         ),
-        precio_pasaje: data.precio.toFixed(2),
       }),
     onSuccess: () => {
       reset({
@@ -183,30 +177,6 @@ export function AdminTripsPage() {
         <p className="mt-2 text-sm text-slate-600">
           Organiza las salidas y asigna recursos disponibles.
         </p>
-        <Link className="btn-secondary mt-3" to="/perfil">Mi perfil</Link>
-      </div>
-
-      <div className="mt-6 flex gap-1 rounded-xl border border-line bg-white p-1 shadow-sm">
-        <button
-          type="button"
-          className="flex flex-1 items-center justify-center gap-2 rounded-lg border-b-[3px] border-navy-900 bg-surface px-4 py-3 text-sm font-bold text-navy-900"
-          aria-current="page"
-        >
-          <ClipboardListIcon className="h-5 w-5" />
-          Vista de lista
-        </button>
-        <button
-          type="button"
-          disabled
-          title="Calendario disponible en una próxima entrega"
-          className="flex flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold text-slate-400"
-        >
-          <CalendarIcon className="h-5 w-5" />
-          Calendario
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
-            Pronto
-          </span>
-        </button>
       </div>
 
       <section className="card mt-5">
@@ -221,24 +191,31 @@ export function AdminTripsPage() {
 
         <div role="group" aria-labelledby="filtros-ruta" className="mt-5">
           <p id="filtros-ruta" className="mb-3 text-sm text-slate-600">
-            Filtra las rutas por municipio de origen o destino. Los filtros no cambian una ruta ya seleccionada.
+            Filtra las rutas por ciudad de origen o destino. Los filtros no cambian una ruta ya seleccionada.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
-            <MunicipalityCombobox
-              label="Origen"
-              value={origin.text}
-              onChange={(text, municipality) => setOrigin({ text, municipality })}
-              geolocation
-              manualHint="Puedes escribir el municipio para filtrar las rutas existentes."
-            />
-            <MunicipalityCombobox
-              label="Destino"
-              value={destination.text}
-              onChange={(text, municipality) => setDestination({ text, municipality })}
-              manualHint="Puedes escribir el municipio para filtrar las rutas existentes."
-            />
+            <div>
+              <label htmlFor="filtro-origen" className="label-field">Origen</label>
+              <input
+                id="filtro-origen"
+                type="text"
+                className="input-field"
+                value={origin}
+                onChange={(event) => setOrigin(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="filtro-destino" className="label-field">Destino</label>
+              <input
+                id="filtro-destino"
+                type="text"
+                className="input-field"
+                value={destination}
+                onChange={(event) => setDestination(event.target.value)}
+              />
+            </div>
           </div>
-          {routeOptions?.length === 0 && (origin.text.trim() || destination.text.trim()) && (
+          {routeOptions?.length === 0 && (origin.trim() || destination.trim()) && (
             <p className="text-sm text-slate-600" role="status">No hay rutas para estos filtros. Cambia o borra el origen o el destino.</p>
           )}
         </div>
@@ -543,7 +520,6 @@ export function AdminTripsPage() {
 
         <p className="mt-3 border-t border-line pt-3 text-xs text-slate-500">
           Mostrando {filtered.length} de {viajesQuery.data?.length ?? 0} viajes.
-          El calendario y la edición avanzada quedan pendientes de contrato.
         </p>
       </section>
     </div>

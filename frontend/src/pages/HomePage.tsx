@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { z } from "zod";
 
@@ -10,14 +10,13 @@ import {
   CalendarIcon,
   CardIcon,
   ClockIcon,
+  MapPinIcon,
   RouteIcon,
   SearchIcon,
   SeatIcon,
   ShieldCheckIcon,
 } from "../components/Icons";
-import { MunicipalityCombobox } from "../components/MunicipalityCombobox";
 import { api, isPendingFeature } from "../lib/api";
-import { useAuth } from "../lib/auth";
 import { formatMoney } from "../lib/format";
 import type { Ruta } from "../lib/types";
 
@@ -96,7 +95,6 @@ function DestinationCard({ ruta }: { ruta: Ruta }) {
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
   const rutasQuery = useQuery({
     queryKey: ["rutas"],
     queryFn: () => api.getRutas(),
@@ -104,8 +102,8 @@ export function HomePage() {
 
   const {
     register,
-    control,
     handleSubmit,
+    formState: { errors },
   } = useForm<SearchForm>({
     resolver: zodResolver(searchSchema),
     defaultValues: { origen: "Bucaramanga", destino: "Pamplona", fecha: "" },
@@ -179,24 +177,25 @@ export function HomePage() {
           className="grid gap-4 rounded-xl border border-line bg-white p-4 shadow-xl md:grid-cols-[1fr_1fr_1fr_auto] md:items-start md:p-5"
         >
           {(["origen", "destino"] as const).map((name) => (
-            <Controller
-              key={name}
-              name={name}
-              control={control}
-              render={({ field, fieldState }) => (
-                <MunicipalityCombobox
-                  label={name === "origen" ? "Origen" : "Destino"}
-                  name={field.name}
-                  value={field.value}
-                  onChange={(value) => field.onChange(value)}
-                  onBlur={field.onBlur}
-                  inputRef={field.ref}
-                  error={fieldState.error?.message}
-                  geolocation={name === "origen"}
-                  manualHint="Puedes escribir la ciudad y buscar viajes sin sugerencias."
+            <div key={name}>
+              <label htmlFor={name} className="label-field">
+                {name === "origen" ? "Origen" : "Destino"}
+              </label>
+              <div className="relative">
+                <MapPinIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
+                <input
+                  id={name}
+                  type="text"
+                  className="input-field pl-10"
+                  aria-invalid={Boolean(errors[name])}
+                  aria-describedby={errors[name] ? `${name}-error` : undefined}
+                  {...register(name)}
                 />
+              </div>
+              {errors[name] && (
+                <p id={`${name}-error`} className="field-error">{errors[name]?.message}</p>
               )}
-            />
+            </div>
           ))}
 
           <div>
@@ -219,11 +218,6 @@ export function HomePage() {
             Buscar viajes
           </button>
         </form>
-        {user && (
-          <div className="mt-3 flex justify-end">
-            <Link className="btn-secondary" to="/perfil">Mi perfil</Link>
-          </div>
-        )}
       </div>
 
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
@@ -275,7 +269,7 @@ export function HomePage() {
                 number: "01",
                 icon: SearchIcon,
                 title: "Busca tu viaje",
-                text: "Selecciona el origen, el destino y la fecha de tu viaje.",
+                text: "Escribe el origen y el destino y elige la fecha de tu viaje.",
               },
               {
                 number: "02",
@@ -356,7 +350,7 @@ export function HomePage() {
               ¿Listo para tu próximo viaje?
             </h2>
             <p className="mt-2 text-sm text-slate-300">
-              Consulta horarios y sillas disponibles en tiempo real.
+              Consulta horarios y sillas disponibles.
             </p>
           </div>
           <Link to="/viajes" className="btn-primary shrink-0">

@@ -1,16 +1,4 @@
-"""Utilidades vigentes de bcrypt y JWT firmado (HS256 por defecto).
-
-Contrato pendiente: google-auth valida el id_token para la audiencia esperada
-antes de crear o vincular una cuenta. Usar Argon2id para contraseñas nuevas y
-mantener verificación bcrypt hasta rehashear con la contraseña en un login válido;
-0002 no puede convertir hashes ni cifra teléfonos legados.
-
-Usar AES-256-GCM (cryptography) con nonce único por clave, y HMAC-SHA256 para
-el índice ciego del documento normalizado. Las claves de cifrado, del índice
-y del JWT deben ser independientes; nunca publicar huellas de claves secretas.
-Al cifrar el teléfono, escribir el cifrado y borrar el valor legado en la
-misma transacción. Estos flujos no están implementados por 0002.
-"""
+"""Utilidades de bcrypt y JWT firmado (HS256 por defecto)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any

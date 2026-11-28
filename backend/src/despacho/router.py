@@ -1,14 +1,12 @@
 """Routers HTTP del subsistema de despacho."""
 
 from datetime import date
-from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from compartido.auth import AdminUser
 from compartido.database import get_session
-from compartido.exceptions import PendingFeatureError
 from despacho import service
 from despacho.schemas import (
     BusCreate,
@@ -18,8 +16,6 @@ from despacho.schemas import (
     ConductorCreate,
     ConductorOut,
     EstadoViajeUpdate,
-    MunicipioOut,
-    MunicipioQuery,
     RutaCreate,
     RutaOut,
     ViajeCreate,
@@ -32,23 +28,9 @@ admin_router = APIRouter(prefix="/admin", tags=["administración"])
 
 
 @router.get("/ciudades", response_model=list[CiudadOut], summary="Listar ciudades")
-async def ciudades(
-    solo_activas: bool = Query(default=True),
-    session: AsyncSession = Depends(get_session),
-) -> list[CiudadOut]:
-    rows = await service.listar_ciudades(session, solo_activas)
+async def ciudades(session: AsyncSession = Depends(get_session)) -> list[CiudadOut]:
+    rows = await service.listar_ciudades(session)
     return [CiudadOut.model_validate(row) for row in rows]
-
-
-@router.get(
-    "/v1/despacho/ciudades",
-    response_model=list[MunicipioOut],
-    responses={501: {"description": "Búsqueda de municipios pendiente"}},
-    summary="Buscar municipios de Colombia",
-    description="Filtra por nombre y departamento. El par lat/lon solicita orden por cercanía.",
-)
-async def municipios(_: Annotated[MunicipioQuery, Query()]) -> list[MunicipioOut]:
-    raise PendingFeatureError("Funcionalidad pendiente: despacho.")
 
 
 @router.get("/rutas", response_model=list[RutaOut], summary="Listar rutas")

@@ -16,7 +16,7 @@ _PENDING_DETAIL = "Funcionalidad pendiente: despacho."
 async def list_ciudades(
     session: AsyncSession, solo_activas: bool = False
 ) -> list[Ciudad]:
-    """TODO: Consultar ciudades por nombre y filtrar por estado activo cuando se solicite."""
+    """TODO: Consultar ciudades por nombre; el parámetro legado no filtra estado."""
     raise PendingFeatureError(_PENDING_DETAIL)
 
 

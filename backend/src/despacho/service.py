@@ -23,7 +23,7 @@ _PENDING_DETAIL = "Funcionalidad pendiente: despacho."
 
 
 async def listar_ciudades(session: AsyncSession, solo_activas: bool = False):
-    """TODO: Aplicar el filtro de ciudades activas solicitado."""
+    """TODO: Listar ciudades por nombre; conservar la firma sin aplicar un filtro de estado."""
     raise PendingFeatureError(_PENDING_DETAIL)
 
 
@@ -63,7 +63,7 @@ async def obtener_viaje(session: AsyncSession, viaje_id: int) -> ViajeDetalleOut
 
 
 async def crear_ciudad(session: AsyncSession, data: CiudadCreate) -> Ciudad:
-    """TODO: Persistir una ciudad activa y traducir duplicados de nombre y departamento."""
+    """TODO: Persistir una ciudad y traducir duplicados de nombre."""
     raise PendingFeatureError(_PENDING_DETAIL)
 
 
@@ -83,7 +83,7 @@ async def crear_conductor(session: AsyncSession, data: ConductorCreate) -> Condu
 
 
 async def crear_viaje(session: AsyncSession, data: ViajeCreate) -> Viaje:
-    """TODO: Validar ruta, bus y conductor; normalizar horarios y rechazar cruces."""
+    """TODO: Validar ruta, bus y conductor; normalizar horarios y rechazar cruces. La tarifa pertenece a la ruta."""
     raise PendingFeatureError(_PENDING_DETAIL)
 
 

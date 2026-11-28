@@ -32,9 +32,6 @@ const NotFoundPage = lazy(() =>
     default: module.NotFoundPage,
   })),
 );
-const ProfilePage = lazy(() =>
-  import("./pages/ProfilePage").then((module) => ({ default: module.ProfilePage })),
-);
 const PurchasePage = lazy(() =>
   import("./pages/PurchasePage").then((module) => ({
     default: module.PurchasePage,
@@ -88,7 +85,6 @@ export function App() {
           <Route element={<ProtectedRoute />}>
             <Route path="compra" element={<PurchasePage />} />
             <Route path="mis-tiquetes" element={<MyTicketsPage />} />
-            <Route path="perfil" element={<ProfilePage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

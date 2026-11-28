@@ -15,18 +15,11 @@ import {
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { TokenResponse } from "../lib/types";
-import { GoogleAuthButton } from "./LoginPage";
 
 const registerSchema = z
   .object({
     nombre: z.string().trim().min(2, "Escriba su nombre").max(120),
     correo: z.email("Ingrese un correo válido"),
-    telefono: z
-      .string()
-      .trim()
-      .max(30, "Máximo 30 caracteres")
-      .optional()
-      .or(z.literal("")),
     password: z
       .string()
       .min(8, "Mínimo 8 caracteres")
@@ -44,7 +37,6 @@ export function RegisterPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
-  const [googlePending, setGooglePending] = useState(false);
 
   const {
     register,
@@ -55,7 +47,6 @@ export function RegisterPage() {
     defaultValues: {
       nombre: "",
       correo: "",
-      telefono: "",
       password: "",
       confirmar: "",
     },
@@ -72,7 +63,6 @@ export function RegisterPage() {
         nombre: data.nombre,
         correo: data.correo,
         password: data.password,
-        telefono: data.telefono || undefined,
       });
       return api.login(data.correo, data.password);
     },
@@ -90,7 +80,7 @@ export function RegisterPage() {
 
       <form
         className="mt-8 space-y-4"
-        onSubmit={handleSubmit((data) => { if (!googlePending) mutation.mutate(data); })}
+        onSubmit={handleSubmit((data) => mutation.mutate(data))}
       >
         <div>
           <label htmlFor="nombre" className="label-field">
@@ -127,21 +117,6 @@ export function RegisterPage() {
           </div>
           {errors.correo && (
             <p className="field-error">{errors.correo.message}</p>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="telefono" className="label-field">
-            Teléfono (opcional)
-          </label>
-          <input
-            id="telefono"
-            className="input-field"
-            placeholder="300 000 0000"
-            {...register("telefono")}
-          />
-          {errors.telefono && (
-            <p className="field-error">{errors.telefono.message}</p>
           )}
         </div>
 
@@ -208,13 +183,11 @@ export function RegisterPage() {
         <button
           type="submit"
           className="btn-primary w-full"
-          disabled={mutation.isPending || googlePending}
+          disabled={mutation.isPending}
         >
           {mutation.isPending ? "Creando cuenta…" : "Crear cuenta"}
         </button>
       </form>
-
-      <GoogleAuthButton signup disabled={mutation.isPending} onPendingChange={setGooglePending} onSession={startSession} />
 
       <p className="mt-5 text-xs leading-relaxed text-slate-500">
         La aceptación de términos y condiciones no forma parte de esta entrega;
