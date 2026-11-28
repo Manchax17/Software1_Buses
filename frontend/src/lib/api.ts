@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type {
   Bus,
   Cancelacion,
@@ -31,6 +33,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isPendingFeature(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 501;
+}
+
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -47,6 +53,8 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   auth?: boolean;
+  signal?: AbortSignal;
+  redirect?: "error";
 };
 
 function formatDetail(detail: unknown): string {
@@ -80,6 +88,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method: options.method ?? "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    ...(options.signal && { signal: options.signal }),
+    ...(options.redirect && { redirect: options.redirect }),
   });
 
   const text = await response.text();
@@ -96,7 +106,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const payload = data as { detail?: unknown; message?: unknown; code?: string } | null;
     throw new ApiError(
       response.status,
-      payload ? formatDetail(payload.detail ?? payload.message) : "La solicitud no pudo completarse",
+      response.status === 501
+        ? "Esta función aún no está disponible. Puedes seguir usando las demás opciones e intentarlo más tarde."
+        : payload ? formatDetail(payload.detail ?? payload.message) : "La solicitud no pudo completarse",
       payload?.code ?? null,
     );
   }
@@ -115,12 +127,46 @@ function queryString(params: Record<string, string | number | undefined>): strin
   return result ? `?${result}` : "";
 }
 
+const municipioSchema = z.object({
+  id_ciudad: z.number().int().positive(),
+  nombre: z.string().min(1),
+  departamento: z.string().min(1),
+  codigo_dane: z.string().regex(/^\d{5}$/).nullish(),
+  latitud: z.number().min(-90).max(90).nullish(),
+  longitud: z.number().min(-180).max(180).nullish(),
+});
+
+export type Municipio = z.infer<typeof municipioSchema>;
+
+// Lista cerrada del contrato: un valor inesperado no se muestra en el perfil.
+const seguridadSchema = z.object({
+  algoritmo_cifrado: z.literal("AES-256-GCM").nullable(),
+  algoritmo_hash: z.enum(["argon2id", "bcrypt"]).nullable(),
+  algoritmo_firma_jwt: z.enum([
+    "HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
+    "PS256", "PS384", "PS512", "ES256", "ES256K", "ES384", "ES512", "EdDSA",
+  ]),
+  huella_parcial: z.string().regex(/^[a-f0-9]{12}$/).nullable(),
+});
+
 export const api = {
   // Salud y catálogo público
   health: () =>
     request<{ estado: string; base_datos: string; entorno: string }>("/salud"),
 
   getCiudades: () => request<Ciudad[]>("/ciudades"),
+  buscarMunicipios: async (
+    params: { q?: string; departamento?: string; lat?: number; lon?: number },
+    signal: AbortSignal,
+  ) => {
+    const result = z.array(municipioSchema).safeParse(
+      await request<unknown>(`/v1/despacho/ciudades${queryString(params)}`, { signal }),
+    );
+    if (!result.success) {
+      throw new ApiError(502, "El catálogo devolvió una respuesta inesperada");
+    }
+    return result.data;
+  },
   getRutas: async () => {
     const rutas = await request<unknown>("/rutas");
     if (!Array.isArray(rutas)) {
@@ -141,6 +187,27 @@ export const api = {
       method: "POST",
       body: { correo, password },
     }),
+  loginGoogle: async (id_token: string, signal: AbortSignal) => {
+    const session = await request<TokenResponse>("/v1/usuarios/auth/google", {
+      method: "POST",
+      body: { id_token },
+      signal,
+      redirect: "error", // A 307/308 would otherwise resend the credential.
+    });
+    if (typeof session?.access_token !== "string" || !session.access_token || typeof session.usuario?.nombre !== "string") {
+      throw new ApiError(502, "No se recibió una sesión válida");
+    }
+    return session;
+  },
+  getSeguridadPerfil: async (signal: AbortSignal) => {
+    const result = seguridadSchema.safeParse(
+      await request<unknown>("/v1/usuarios/me/seguridad", { auth: true, signal }),
+    );
+    if (!result.success) {
+      throw new ApiError(502, "No se recibieron metadatos de seguridad válidos");
+    }
+    return result.data;
+  },
   register: (data: {
     nombre: string;
     correo: string;

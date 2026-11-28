@@ -1,10 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
+import { Link } from "react-router-dom";
 import { z } from "zod";
 
-import { ErrorState, LoadingState } from "../components/Feedback";
+import { ErrorState, LoadingState, PendingNotice } from "../components/Feedback";
 import {
   AlertTriangleIcon,
   CalendarIcon,
@@ -12,8 +13,9 @@ import {
   PlusIcon,
   SearchIcon,
 } from "../components/Icons";
+import { MunicipalityCombobox } from "../components/MunicipalityCombobox";
 import { StatusBadge } from "../components/StatusBadge";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, isPendingFeature, type Municipio } from "../lib/api";
 import {
   formatDateTime,
   formatMoney,
@@ -50,9 +52,34 @@ const ESTADOS: EstadoViaje[] = [
   "CANCELADO",
 ];
 
+type RouteFilter = { text: string; municipality?: Municipio };
+const normalizeCity = (value: string) =>
+  value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
+const matchesCity = ({ text, municipality }: RouteFilter, id: number, name: string) =>
+  municipality ? id === municipality.id_ciudad : normalizeCity(name).includes(normalizeCity(text));
+
+function PendingCatalogue({ name, retry, fetching }: {
+  name: string;
+  retry: () => void;
+  fetching: boolean;
+}) {
+  return (
+    <div className="mt-2">
+      <div id={`catalogo-${name}-pendiente`}>
+        <PendingNotice message={`El catálogo de ${name} aún no está disponible. Puedes conservar los datos del viaje y volver a consultarlo.`} />
+      </div>
+      <button type="button" className="btn-secondary mt-2" onClick={retry} disabled={fetching}>
+        Reintentar consulta de {name}
+      </button>
+    </div>
+  );
+}
+
 export function AdminTripsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [origin, setOrigin] = useState<RouteFilter>({ text: "" });
+  const [destination, setDestination] = useState<RouteFilter>({ text: "" });
 
   const viajesQuery = useQuery({
     queryKey: ["admin-viajes"],
@@ -73,6 +100,7 @@ export function AdminTripsPage() {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     formState: { errors },
@@ -88,6 +116,14 @@ export function AdminTripsPage() {
       precio: 0,
     },
   });
+
+  const selectedRouteId = useWatch({ control, name: "id_ruta" });
+  const routeOptions = rutasQuery.data?.filter((ruta) =>
+    ruta.id_ruta === selectedRouteId || (
+      matchesCity(origin, ruta.id_origen, ruta.origen) &&
+      matchesCity(destination, ruta.id_destino, ruta.destino)
+    ),
+  );
 
   const createMutation = useMutation({
     mutationFn: (data: ViajeForm) =>
@@ -147,6 +183,7 @@ export function AdminTripsPage() {
         <p className="mt-2 text-sm text-slate-600">
           Organiza las salidas y asigna recursos disponibles.
         </p>
+        <Link className="btn-secondary mt-3" to="/perfil">Mi perfil</Link>
       </div>
 
       <div className="mt-6 flex gap-1 rounded-xl border border-line bg-white p-1 shadow-sm">
@@ -182,6 +219,30 @@ export function AdminTripsPage() {
           </span>
         </div>
 
+        <div role="group" aria-labelledby="filtros-ruta" className="mt-5">
+          <p id="filtros-ruta" className="mb-3 text-sm text-slate-600">
+            Filtra las rutas por municipio de origen o destino. Los filtros no cambian una ruta ya seleccionada.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <MunicipalityCombobox
+              label="Origen"
+              value={origin.text}
+              onChange={(text, municipality) => setOrigin({ text, municipality })}
+              geolocation
+              manualHint="Puedes escribir el municipio para filtrar las rutas existentes."
+            />
+            <MunicipalityCombobox
+              label="Destino"
+              value={destination.text}
+              onChange={(text, municipality) => setDestination({ text, municipality })}
+              manualHint="Puedes escribir el municipio para filtrar las rutas existentes."
+            />
+          </div>
+          {routeOptions?.length === 0 && (origin.text.trim() || destination.text.trim()) && (
+            <p className="text-sm text-slate-600" role="status">No hay rutas para estos filtros. Cambia o borra el origen o el destino.</p>
+          )}
+        </div>
+
         <form
           className="mt-5 grid gap-4 md:grid-cols-2"
           onSubmit={handleSubmit((data) => createMutation.mutate(data))}
@@ -193,15 +254,19 @@ export function AdminTripsPage() {
             <select
               id="viaje_ruta"
               className="input-field"
+              aria-describedby={isPendingFeature(rutasQuery.error) ? "catalogo-rutas-pendiente" : undefined}
               {...register("id_ruta", { valueAsNumber: true })}
             >
               <option value={0}>Seleccione una ruta…</option>
-              {rutasQuery.data?.map((ruta) => (
+              {routeOptions?.map((ruta) => (
                 <option key={ruta.id_ruta} value={ruta.id_ruta}>
                   {ruta.origen} → {ruta.destino} ({formatMoney(ruta.tarifa_base)})
                 </option>
               ))}
             </select>
+            {isPendingFeature(rutasQuery.error) && (
+              <PendingCatalogue name="rutas" retry={() => void rutasQuery.refetch()} fetching={rutasQuery.isFetching} />
+            )}
             {errors.id_ruta && (
               <p className="field-error">{errors.id_ruta.message}</p>
             )}
@@ -259,6 +324,7 @@ export function AdminTripsPage() {
             <select
               id="viaje_bus"
               className="input-field"
+              aria-describedby={isPendingFeature(busesQuery.error) ? "catalogo-buses-pendiente" : undefined}
               {...register("id_bus", { valueAsNumber: true })}
             >
               <option value={0}>Seleccione un bus…</option>
@@ -268,6 +334,9 @@ export function AdminTripsPage() {
                 </option>
               ))}
             </select>
+            {isPendingFeature(busesQuery.error) && (
+              <PendingCatalogue name="buses" retry={() => void busesQuery.refetch()} fetching={busesQuery.isFetching} />
+            )}
             {errors.id_bus && (
               <p className="field-error">{errors.id_bus.message}</p>
             )}
@@ -280,6 +349,7 @@ export function AdminTripsPage() {
             <select
               id="viaje_conductor"
               className="input-field"
+              aria-describedby={isPendingFeature(conductoresQuery.error) ? "catalogo-conductores-pendiente" : undefined}
               {...register("id_conductor", { valueAsNumber: true })}
             >
               <option value={0}>Seleccione un conductor…</option>
@@ -292,6 +362,9 @@ export function AdminTripsPage() {
                 </option>
               ))}
             </select>
+            {isPendingFeature(conductoresQuery.error) && (
+              <PendingCatalogue name="conductores" retry={() => void conductoresQuery.refetch()} fetching={conductoresQuery.isFetching} />
+            )}
             {errors.id_conductor && (
               <p className="field-error">{errors.id_conductor.message}</p>
             )}

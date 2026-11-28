@@ -14,6 +14,8 @@ import {
 } from "../components/Icons";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import type { TokenResponse } from "../lib/types";
+import { GoogleAuthButton } from "./LoginPage";
 
 const registerSchema = z
   .object({
@@ -42,6 +44,7 @@ export function RegisterPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
 
   const {
     register,
@@ -58,6 +61,11 @@ export function RegisterPage() {
     },
   });
 
+  const startSession = (data: TokenResponse) => {
+    login(data.access_token, data.usuario);
+    navigate("/", { replace: true });
+  };
+
   const mutation = useMutation({
     mutationFn: async (data: RegisterForm) => {
       await api.register({
@@ -68,10 +76,7 @@ export function RegisterPage() {
       });
       return api.login(data.correo, data.password);
     },
-    onSuccess: (data) => {
-      login(data.access_token, data.usuario);
-      navigate("/", { replace: true });
-    },
+    onSuccess: startSession,
   });
 
   return (
@@ -85,7 +90,7 @@ export function RegisterPage() {
 
       <form
         className="mt-8 space-y-4"
-        onSubmit={handleSubmit((data) => mutation.mutate(data))}
+        onSubmit={handleSubmit((data) => { if (!googlePending) mutation.mutate(data); })}
       >
         <div>
           <label htmlFor="nombre" className="label-field">
@@ -203,16 +208,17 @@ export function RegisterPage() {
         <button
           type="submit"
           className="btn-primary w-full"
-          disabled={mutation.isPending}
+          disabled={mutation.isPending || googlePending}
         >
           {mutation.isPending ? "Creando cuenta…" : "Crear cuenta"}
         </button>
       </form>
 
+      <GoogleAuthButton signup disabled={mutation.isPending} onPendingChange={setGooglePending} onSession={startSession} />
+
       <p className="mt-5 text-xs leading-relaxed text-slate-500">
-        El registro con Google y la aceptación de términos y condiciones no
-        forman parte de esta entrega; requieren una decisión de producto y
-        soporte real.
+        La aceptación de términos y condiciones no forma parte de esta entrega;
+        requiere una decisión de producto y soporte real.
       </p>
 
       <div className="mt-6 border-t border-line pt-6 text-center text-sm text-slate-600">

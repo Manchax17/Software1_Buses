@@ -32,6 +32,14 @@ export function ErrorState({ message }: { message: string }) {
   );
 }
 
+export function PendingNotice({ message }: { message: string }) {
+  return (
+    <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+      {message}
+    </p>
+  );
+}
+
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
     <div className="rounded-xl border border-dashed border-line bg-white p-6 text-sm text-slate-600">
