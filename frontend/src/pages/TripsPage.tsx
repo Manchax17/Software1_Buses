@@ -10,7 +10,6 @@ import { api } from "../lib/api";
 import {
   formatDateLabel,
   formatDuration,
-  formatMoney,
   formatTime,
   getBogotaHour,
 } from "../lib/format";
@@ -77,7 +76,8 @@ function TripCard({ viaje }: { viaje: Viaje }) {
 
         <div className="text-right">
           <p className="font-display text-xl font-bold text-navy-900">
-            {formatMoney(viaje.precio_pasaje)}
+            {/* TODO (Raúl): mostrar tarifa_base de la ruta cuando el backend la incluya en ViajeOut */}
+            &mdash;
           </p>
           <Link
             to={`/viajes/${viaje.id_viaje}`}
@@ -175,16 +175,6 @@ export function TripsPage() {
                 </label>
               ))}
             </div>
-          </fieldset>
-
-          <fieldset className="mt-5 border-t border-line pt-4">
-            <legend className="text-sm font-semibold text-slate-400">
-              Tipo de servicio
-            </legend>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500">
-              Ejecutivo y bus cama aún no están disponibles en el modelo de
-              datos. No se muestran como filtros activos.
-            </p>
           </fieldset>
 
           {periodos.length > 0 && (

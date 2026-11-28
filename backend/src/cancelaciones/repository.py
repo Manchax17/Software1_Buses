@@ -1,36 +1,32 @@
-"""Acceso a datos del subsistema de cancelaciones."""
+"""Acceso a datos de cancelaciones.
 
-from sqlalchemy import select
+Responsable: Jefferson. Completar los TODO sin cambiar los contratos públicos.
+"""
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cancelaciones.models import Cancelacion
-from compartido.enums import EstadoReserva
+from compartido.exceptions import PendingFeatureError
 from pagos.models import Pago
 from ventas.models import ReservaSilla
+
+_PENDING_DETAIL = "Funcionalidad pendiente: cancelaciones."
 
 
 async def get_cancelacion(
     session: AsyncSession, tiquete_id: int
 ) -> Cancelacion | None:
-    result = await session.execute(
-        select(Cancelacion).where(Cancelacion.id_tiquete == tiquete_id)
-    )
-    return result.scalar_one_or_none()
+    """TODO: Buscar si existe una cancelación para el tiquete."""
+    raise PendingFeatureError(_PENDING_DETAIL)
 
 
 async def get_pago_compra(session: AsyncSession, compra_id: int) -> Pago | None:
-    result = await session.execute(select(Pago).where(Pago.id_compra == compra_id))
-    return result.scalar_one_or_none()
+    """TODO: Consultar el pago asociado a la compra que se va a reembolsar."""
+    raise PendingFeatureError(_PENDING_DETAIL)
 
 
 async def get_reserva_confirmada(
     session: AsyncSession, viaje_id: int, silla_id: int
 ) -> ReservaSilla | None:
-    result = await session.execute(
-        select(ReservaSilla).where(
-            ReservaSilla.id_viaje == viaje_id,
-            ReservaSilla.id_silla == silla_id,
-            ReservaSilla.estado == EstadoReserva.CONFIRMADA,
-        )
-    )
-    return result.scalar_one_or_none()
+    """TODO: Consultar la reserva confirmada del par viaje/silla para poder liberarla."""
+    raise PendingFeatureError(_PENDING_DETAIL)

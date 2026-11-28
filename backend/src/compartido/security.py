@@ -1,4 +1,4 @@
-"""Utilidades de hash de contraseñas y tokens JWT."""
+"""Utilidades de bcrypt y JWT firmado (HS256 por defecto)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any

@@ -20,10 +20,11 @@ from usuarios.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/usuarios", tags=["usuarios"])
+router = APIRouter()
+legacy_router = APIRouter(prefix="/usuarios", tags=["usuarios"])
 
 
-@router.post(
+@legacy_router.post(
     "/registro",
     response_model=UsuarioOut,
     status_code=status.HTTP_201_CREATED,
@@ -36,7 +37,7 @@ async def registro(
     return UsuarioOut.model_validate(user)
 
 
-@router.post(
+@legacy_router.post(
     "/ingresar",
     response_model=TokenResponse,
     summary="Iniciar sesión y obtener un token JWT",
@@ -48,12 +49,12 @@ async def ingresar(
     return TokenResponse(access_token=token, usuario=UsuarioOut.model_validate(user))
 
 
-@router.get("/yo", response_model=UsuarioOut, summary="Datos del usuario autenticado")
+@legacy_router.get("/yo", response_model=UsuarioOut, summary="Datos del usuario autenticado")
 async def yo(user: CurrentUser) -> UsuarioOut:
     return UsuarioOut.model_validate(user)
 
 
-@router.post(
+@legacy_router.post(
     "/recuperar",
     response_model=MessageResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -74,7 +75,7 @@ async def recuperar(
     )
 
 
-@router.post(
+@legacy_router.post(
     "/restablecer",
     response_model=MessageResponse,
     summary="Restablecer contraseña con un token de un solo uso",
@@ -84,3 +85,6 @@ async def restablecer(
 ) -> MessageResponse:
     await service.reset_password(session, data)
     return MessageResponse(detail="Contraseña actualizada")
+
+
+router.include_router(legacy_router)

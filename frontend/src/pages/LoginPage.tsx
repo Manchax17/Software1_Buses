@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { EyeIcon, EyeOffIcon, LockIcon, MailIcon } from "../components/Icons";
 import { api } from "../lib/api";
+import type { TokenResponse } from "../lib/types";
 import { useAuth } from "../lib/auth";
 
 const loginSchema = z.object({
@@ -32,12 +33,14 @@ export function LoginPage() {
     defaultValues: { correo: "", password: "" },
   });
 
+  const startSession = (data: TokenResponse) => {
+    login(data.access_token, data.usuario);
+    navigate(from, { replace: true });
+  };
+
   const mutation = useMutation({
     mutationFn: (data: LoginForm) => api.login(data.correo, data.password),
-    onSuccess: (data) => {
-      login(data.access_token, data.usuario);
-      navigate(from, { replace: true });
-    },
+    onSuccess: startSession,
   });
 
   return (

@@ -1,7 +1,5 @@
 """Esquemas Pydantic del subsistema de usuarios."""
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from compartido.enums import EstadoGeneral, RolUsuario
@@ -11,7 +9,6 @@ class UsuarioCreate(BaseModel):
     nombre: str = Field(min_length=2, max_length=120)
     correo: EmailStr
     password: str = Field(min_length=8, max_length=72)
-    telefono: str | None = Field(default=None, max_length=30)
 
 
 class UsuarioLogin(BaseModel):
@@ -27,10 +24,8 @@ class UsuarioOut(BaseModel):
     id_usuario: int
     nombre: str
     correo: str
-    telefono: str | None
     rol: RolUsuario
     estado: EstadoGeneral
-    creado_en: datetime
 
 
 class TokenResponse(BaseModel):

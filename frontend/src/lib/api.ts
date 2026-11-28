@@ -31,6 +31,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isPendingFeature(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 501;
+}
+
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -96,7 +100,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const payload = data as { detail?: unknown; message?: unknown; code?: string } | null;
     throw new ApiError(
       response.status,
-      payload ? formatDetail(payload.detail ?? payload.message) : "La solicitud no pudo completarse",
+      response.status === 501
+        ? "Esta función aún no está disponible. Puedes seguir usando las demás opciones e intentarlo más tarde."
+        : payload ? formatDetail(payload.detail ?? payload.message) : "La solicitud no pudo completarse",
       payload?.code ?? null,
     );
   }
@@ -145,7 +151,6 @@ export const api = {
     nombre: string;
     correo: string;
     password: string;
-    telefono?: string;
   }) =>
     request<Usuario>("/usuarios/registro", { method: "POST", body: data }),
   me: () => request<Usuario>("/usuarios/yo", { auth: true }),
@@ -218,7 +223,7 @@ export const api = {
 
   // Administración
   adminGetViajes: () => request<Viaje[]>("/admin/viajes", { auth: true }),
-  adminCreateCiudad: (data: { nombre: string; departamento: string }) =>
+  adminCreateCiudad: (data: { nombre: string }) =>
     request<Ciudad>("/admin/ciudades", {
       method: "POST",
       body: data,
@@ -233,15 +238,12 @@ export const api = {
   }) => request<Ruta>("/admin/rutas", { method: "POST", body: data, auth: true }),
   adminCreateBus: (data: {
     placa: string;
-    modelo?: string;
     capacidad: number;
-    crear_sillas: boolean;
   }) => request<Bus>("/admin/buses", { method: "POST", body: data, auth: true }),
   adminCreateConductor: (data: {
     documento: string;
     nombre: string;
     licencia: string;
-    telefono?: string;
   }) =>
     request<Conductor>("/admin/conductores", {
       method: "POST",
@@ -254,7 +256,6 @@ export const api = {
     id_conductor: number;
     fecha_hora_salida: string;
     fecha_hora_llegada: string;
-    precio_pasaje: string;
   }) =>
     request<ViajeDetalle>("/admin/viajes", {
       method: "POST",

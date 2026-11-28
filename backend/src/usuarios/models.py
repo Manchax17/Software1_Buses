@@ -22,14 +22,12 @@ from compartido.enums import EstadoGeneral, RolUsuario, enum_values
 
 class Usuario(Base):
     __tablename__ = "usuario"
-
     id_usuario: Mapped[int] = mapped_column(
         BigInteger, Identity(always=True), primary_key=True
     )
     nombre: Mapped[str] = mapped_column(String(120), nullable=False)
     correo: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    telefono: Mapped[str | None] = mapped_column(String(30))
     rol: Mapped[RolUsuario] = mapped_column(
         Enum(RolUsuario, name="rol_usuario", values_callable=enum_values),
         nullable=False,
@@ -39,12 +37,6 @@ class Usuario(Base):
         Enum(EstadoGeneral, name="estado_general", values_callable=enum_values),
         nullable=False,
         server_default=text("'ACTIVO'"),
-    )
-    creado_en: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-    actualizado_en: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
     tokens_recuperacion: Mapped[list["TokenRecuperacion"]] = relationship(

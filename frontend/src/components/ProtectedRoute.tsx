@@ -2,6 +2,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
 import { BrandLogo } from "./BrandLogo";
+import { PendingNotice } from "./Feedback";
 import { ShieldCheckIcon } from "./Icons";
 
 type Props = {
@@ -9,7 +10,7 @@ type Props = {
 };
 
 export function ProtectedRoute({ adminOnly = false }: Props) {
-  const { user, isAdmin, loading } = useAuth();
+  const { user, isAdmin, loading, verificationPending } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -25,6 +26,14 @@ export function ProtectedRoute({ adminOnly = false }: Props) {
       </div>
     );
   }
+
+  const sessionNotice = verificationPending && (
+    <div className="mx-auto max-w-4xl px-4 pt-4 sm:px-6">
+      <PendingNotice message="La verificación de sesión aún no está disponible. Tu sesión se conserva. Intenta recargar más tarde." />
+    </div>
+  );
+
+  if (!user && verificationPending) return sessionNotice;
 
   if (!user) {
     return (
@@ -59,5 +68,5 @@ export function ProtectedRoute({ adminOnly = false }: Props) {
     );
   }
 
-  return <Outlet />;
+  return <>{sessionNotice}<Outlet /></>;
 }

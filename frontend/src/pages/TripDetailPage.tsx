@@ -56,7 +56,8 @@ export function TripDetailPage() {
 
   const viaje = viajeQuery.data;
   const puedeComprar = viaje.estado === "PROGRAMADO";
-  const total = Number(viaje.precio_pasaje) * selectedSeats.length;
+  // TODO (Raúl): calcular el total cuando el backend incluya el precio por pasaje en ViajeOut.
+  const total = 0;
 
   const toggleSeat = (silla: SillaMapa) => {
     if (!puedeComprar) return;

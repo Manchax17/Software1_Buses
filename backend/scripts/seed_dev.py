@@ -31,12 +31,7 @@ from compartido.utils import app_timezone, utc_now  # noqa: E402
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje  # noqa: E402
 from usuarios.models import Usuario  # noqa: E402
 
-CIUDADES = [
-    ("Bucaramanga", "Santander"),
-    ("Pamplona", "Norte de Santander"),
-    ("Cúcuta", "Norte de Santander"),
-    ("San Gil", "Santander"),
-]
+CIUDADES = ["Bucaramanga", "Pamplona", "Cúcuta", "San Gil"]
 
 RUTAS = [
     ("Bucaramanga", "Pamplona", Decimal("125.00"), 210, Decimal("45000.00")),
@@ -46,19 +41,11 @@ RUTAS = [
 ]
 
 
-async def _get_or_create_ciudad(session, nombre: str, departamento: str) -> Ciudad:
-    result = await session.execute(
-        select(Ciudad).where(
-            Ciudad.nombre == nombre, Ciudad.departamento == departamento
-        )
-    )
+async def _get_or_create_ciudad(session, nombre: str) -> Ciudad:
+    result = await session.execute(select(Ciudad).where(Ciudad.nombre == nombre))
     ciudad = result.scalar_one_or_none()
     if ciudad is None:
-        ciudad = Ciudad(
-            nombre=nombre,
-            departamento=departamento,
-            estado=EstadoGeneral.ACTIVO,
-        )
+        ciudad = Ciudad(nombre=nombre)
         session.add(ciudad)
         await session.flush()
     return ciudad
@@ -74,7 +61,6 @@ async def _get_or_create_usuario(
             nombre=nombre,
             correo=correo,
             password_hash=hash_password(password),
-            telefono="3000000000",
             rol=rol,
             estado=EstadoGeneral.ACTIVO,
         )
@@ -83,13 +69,12 @@ async def _get_or_create_usuario(
     return user
 
 
-async def _get_or_create_bus(session, placa: str, modelo: str, capacidad: int) -> Bus:
+async def _get_or_create_bus(session, placa: str, capacidad: int) -> Bus:
     result = await session.execute(select(Bus).where(Bus.placa == placa))
     bus = result.scalar_one_or_none()
     if bus is None:
         bus = Bus(
             placa=placa,
-            modelo=modelo,
             capacidad=capacidad,
             estado=EstadoBus.ACTIVO,
         )
@@ -97,7 +82,6 @@ async def _get_or_create_bus(session, placa: str, modelo: str, capacidad: int) -
             bus.sillas.append(
                 SillaBus(
                     numero=f"{numero:02d}",
-                    ubicacion="VENTANA" if numero % 2 == 1 else "PASILLO",
                     estado=EstadoSilla.HABILITADA,
                 )
             )
@@ -118,7 +102,6 @@ async def _get_or_create_conductor(
             documento=documento,
             nombre=nombre,
             licencia=licencia,
-            telefono="3150000000",
             estado=EstadoGeneral.ACTIVO,
         )
         session.add(conductor)
@@ -146,11 +129,7 @@ async def seed() -> None:
             RolUsuario.CLIENTE,
         )
 
-        ciudades: dict[str, Ciudad] = {}
-        for nombre, departamento in CIUDADES:
-            ciudades[nombre] = await _get_or_create_ciudad(
-                session, nombre, departamento
-            )
+        ciudades = {nombre: await _get_or_create_ciudad(session, nombre) for nombre in CIUDADES}
 
         rutas: list[Ruta] = []
         for origen, destino, distancia, duracion, tarifa in RUTAS:
@@ -174,10 +153,8 @@ async def seed() -> None:
                 await session.flush()
             rutas.append(ruta)
 
-        bus1 = await _get_or_create_bus(
-            session, "WXY-101", "Marcopolo Paradiso G7", 20
-        )
-        bus2 = await _get_or_create_bus(session, "WXY-202", "Chevrolet LV152", 20)
+        bus1 = await _get_or_create_bus(session, "WXY-101", 20)
+        bus2 = await _get_or_create_bus(session, "WXY-202", 20)
         conductor1 = await _get_or_create_conductor(
             session, "1090111222", "Carlos Andrés Mendoza", "C2-987654"
         )
@@ -192,11 +169,11 @@ async def seed() -> None:
             hour=8, minute=0, second=0, microsecond=0
         )
         programaciones = [
-            (rutas[0], bus1, conductor1, base, base + timedelta(hours=3, minutes=30), Decimal("45000.00")),
-            (rutas[2], bus2, conductor2, base + timedelta(hours=6), base + timedelta(hours=11, minutes=20), Decimal("65000.00")),
-            (rutas[1], bus1, conductor1, base + timedelta(days=1, hours=1), base + timedelta(days=1, hours=2, minutes=50), Decimal("25000.00")),
+            (rutas[0], bus1, conductor1, base, base + timedelta(hours=3, minutes=30)),
+            (rutas[2], bus2, conductor2, base + timedelta(hours=6), base + timedelta(hours=11, minutes=20)),
+            (rutas[1], bus1, conductor1, base + timedelta(days=1, hours=1), base + timedelta(days=1, hours=2, minutes=50)),
         ]
-        for ruta, bus, conductor, salida, llegada, precio in programaciones:
+        for ruta, bus, conductor, salida, llegada in programaciones:
             result = await session.execute(
                 select(Viaje).where(
                     Viaje.id_ruta == ruta.id_ruta,
@@ -212,7 +189,6 @@ async def seed() -> None:
                         id_conductor=conductor.id_conductor,
                         fecha_hora_salida=salida,
                         fecha_hora_llegada=llegada,
-                        precio_pasaje=precio,
                         estado=EstadoViaje.PROGRAMADO,
                     )
                 )
