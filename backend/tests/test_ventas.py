@@ -111,6 +111,57 @@ async def test_dos_sesiones_no_reservan_la_misma_silla(escenario):
             ReservaSilla.id_viaje == viaje.id_viaje, ReservaSilla.estado == EstadoReserva.ACTIVA)) == 1
 
 
+async def test_http_rechaza_reserva_si_el_viaje_sale_durante_la_espera(escenario, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from compartido.auth import get_current_user
+    from compartido.database import get_session
+    from main import app
+
+    factory, user, otro, viaje, sillas = escenario
+    ahora = viaje.fecha_hora_salida - timedelta(seconds=1)
+
+    class Reloj(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return ahora
+
+    pid_solicitud = asyncio.get_running_loop().create_future()
+
+    async def sesion():
+        async with factory() as session:
+            pid_solicitud.set_result(await session.scalar(select(func.pg_backend_pid())))
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, sesion)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: otro)
+    async with factory() as bloqueadora:
+        compra = await service.crear_compra(bloqueadora, user, solicitud(viaje, sillas[:1]))
+        await bloqueadora.execute(select(Compra.id_compra).where(
+            Compra.id_compra == compra.id_compra).with_for_update())
+        pid_bloqueadora = await bloqueadora.scalar(select(func.pg_backend_pid()))
+        monkeypatch.setattr(service, 'datetime', Reloj)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+            async with asyncio.TaskGroup() as tareas:
+                peticion = tareas.create_task(client.post('/api/compras', json=solicitud(viaje, sillas[1:2]).model_dump()))
+                try:
+                    async with asyncio.timeout(5):
+                        pid = await pid_solicitud
+                        while pid_bloqueadora not in await bloqueadora.scalar(select(func.pg_blocking_pids(pid))):
+                            assert not peticion.done(), 'La solicitud no esperó el bloqueo de la compra vencida'
+                            await asyncio.sleep(0.01)
+                    ahora = viaje.fecha_hora_salida
+                finally:
+                    await bloqueadora.rollback()
+
+    respuesta = peticion.result()
+    assert respuesta.status_code == 409, respuesta.text
+    assert respuesta.json() == {'detail': 'El viaje ya inició', 'code': 'conflicto'}
+    async with factory() as session:
+        mapa = await service.consultar_disponibilidad(session, viaje.id_viaje)
+    assert mapa[1].estado == 'LIBRE'
+
+
 async def test_rechaza_silla_ocupada_sin_guardar_compra_parcial(escenario):
     factory, user, otro, viaje, sillas = escenario
     async with factory() as session:

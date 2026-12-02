@@ -49,13 +49,19 @@ async def crear_compra(session: AsyncSession, user: Usuario, data: CompraCreate)
             raise ConflictError("El viaje debe estar PROGRAMADO")
         ids = [p.id_silla for p in data.pasajeros]
         sillas = await repository.bloquear_sillas(session, viaje.id_bus, ids)
-        now = datetime.now(UTC)  # Después de esperar los bloqueos.
-        if viaje.fecha_hora_salida <= now:
+        corte_expiracion = datetime.now(UTC)
+        if viaje.fecha_hora_salida <= corte_expiracion:
             raise ConflictError("El viaje ya inició")
         if len(sillas) != len(ids) or any(s.estado != EstadoSilla.HABILITADA for s in sillas):
             raise ConflictError("Las sillas deben estar habilitadas y pertenecer al bus del viaje")
-        await repository.expirar_reservas_vencidas(session, viaje.id_viaje, now)
-        if await repository.sillas_ocupadas(session, viaje.id_viaje, ids, now):
+        await repository.expirar_reservas_vencidas(session, viaje.id_viaje, corte_expiracion)
+        # Usar el mismo corte para no dar por libres reservas que no se expiraron.
+        ocupadas = await repository.sillas_ocupadas(session, viaje.id_viaje, ids, corte_expiracion)
+        # Expirar reservas puede esperar a que otra transacción libere una compra.
+        now = datetime.now(UTC)
+        if viaje.fecha_hora_salida <= now:
+            raise ConflictError("El viaje ya inició")
+        if ocupadas:
             raise ConflictError("Una o más sillas ya están reservadas u ocupadas")
         compra = Compra(
             id_usuario=user.id_usuario, fecha_hora=now,
