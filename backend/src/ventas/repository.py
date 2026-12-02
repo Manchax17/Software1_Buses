@@ -1,73 +1,172 @@
-"""Acceso a datos de ventas.
-
-Responsable: Raúl Duván. Completar los TODO sin cambiar los contratos públicos.
-"""
+"""Consultas y bloqueos de ventas; el service controla la transacción."""
 
 from datetime import datetime
 
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased, selectinload
 
-from compartido.exceptions import PendingFeatureError
-from despacho.models import SillaBus
-from ventas.models import Compra, ReservaSilla
-
-_PENDING_DETAIL = "Funcionalidad pendiente: ventas."
+from cancelaciones.models import Cancelacion
+from compartido.enums import EstadoCompra, EstadoReserva, EstadoTiquete
+from despacho.models import Ciudad, Ruta, SillaBus, Viaje
+from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
 
 
 async def get_compra(session: AsyncSession, compra_id: int) -> Compra | None:
-    """TODO: Cargar la compra por ID con pasajeros y reservas."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    return await session.scalar(
+        select(Compra).where(Compra.id_compra == compra_id)
+        .options(selectinload(Compra.pasajeros), selectinload(Compra.reservas))
+        .execution_options(populate_existing=True)
+    )
 
 
-async def get_reservas_compra(
-    session: AsyncSession, compra_id: int
-) -> list[ReservaSilla]:
-    """TODO: Consultar las reservas asociadas al ID de compra."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+async def get_reservas_compra(session: AsyncSession, compra_id: int) -> list[ReservaSilla]:
+    return list(await session.scalars(
+        select(ReservaSilla).where(ReservaSilla.id_compra == compra_id)
+        .order_by(ReservaSilla.id_reserva)
+    ))
+
+
+def _vigente(now: datetime):
+    return or_(
+        ReservaSilla.estado == EstadoReserva.CONFIRMADA,
+        and_(ReservaSilla.estado == EstadoReserva.ACTIVA,
+             ReservaSilla.fecha_hora_expiracion > now),
+    )
 
 
 async def sillas_ocupadas(
     session: AsyncSession, viaje_id: int, silla_ids: list[int], now: datetime
 ) -> set[int]:
-    """TODO: Unir reservas vigentes y tiquetes vendidos para las sillas solicitadas."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    reservas = select(ReservaSilla.id_silla).where(
+        ReservaSilla.id_viaje == viaje_id,
+        ReservaSilla.id_silla.in_(silla_ids), _vigente(now),
+    )
+    tiquetes = select(Tiquete.id_silla).where(
+        Tiquete.id_viaje == viaje_id, Tiquete.id_silla.in_(silla_ids),
+        Tiquete.estado == EstadoTiquete.VENDIDO,
+    )
+    return set(await session.scalars(reservas.union(tiquetes)))
 
 
 async def expirar_reservas_vencidas(
-    session: AsyncSession, viaje_id: int, now: datetime
+    session: AsyncSession, viaje_id: int | None, now: datetime
 ) -> int:
-    """TODO: Actualizar solo reservas activas vencidas de ese viaje sin confirmar la transacción."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    """Bloquear compras antes de reservas, igual que debe hacer el flujo de pago.
+
+    No confirma la transacción ni modifica compras pagadas. None procesa todos
+    los viajes para el planificador.
+    """
+    vencidas = [ReservaSilla.estado == EstadoReserva.ACTIVA,
+                ReservaSilla.fecha_hora_expiracion <= now]
+    if viaje_id is not None:
+        vencidas.append(ReservaSilla.id_viaje == viaje_id)
+    compras = list(await session.scalars(
+        select(Compra).where(
+            Compra.estado == EstadoCompra.PENDIENTE_PAGO,
+            exists().where(ReservaSilla.id_compra == Compra.id_compra, *vencidas),
+        ).order_by(Compra.id_compra).with_for_update()
+        .execution_options(populate_existing=True)
+    ))
+    if not compras:
+        return 0
+    ids = [compra.id_compra for compra in compras]
+    result = await session.execute(
+        update(ReservaSilla).where(ReservaSilla.id_compra.in_(ids), *vencidas)
+        .values(estado=EstadoReserva.EXPIRADA)
+    )
+    await session.execute(
+        update(Compra).where(
+            Compra.id_compra.in_(ids),
+            Compra.estado == EstadoCompra.PENDIENTE_PAGO,
+            ~exists().where(ReservaSilla.id_compra == Compra.id_compra, _vigente(now)),
+        ).values(estado=EstadoCompra.EXPIRADA)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount
 
 
-async def get_tiquetes_usuario(
-    session: AsyncSession, user_id: int
-) -> list[tuple]:
-    """TODO: Consultar tiquetes propios con datos del viaje y su cancelación opcional."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+def _tiquetes_query():
+    origen, destino = aliased(Ciudad), aliased(Ciudad)
+    return (
+        select(Tiquete, Pasajero, SillaBus, Viaje, Ruta, Compra,
+               origen.nombre, destino.nombre, Cancelacion)
+        .join(Pasajero, Tiquete.id_pasajero == Pasajero.id_pasajero)
+        .join(SillaBus, Tiquete.id_silla == SillaBus.id_silla)
+        .join(Viaje, Tiquete.id_viaje == Viaje.id_viaje)
+        .join(Ruta, Viaje.id_ruta == Ruta.id_ruta)
+        .join(Compra, Tiquete.id_compra == Compra.id_compra)
+        .join(origen, Ruta.id_origen == origen.id_ciudad)
+        .join(destino, Ruta.id_destino == destino.id_ciudad)
+        .outerjoin(Cancelacion, Tiquete.id_tiquete == Cancelacion.id_tiquete)
+    )
 
 
-async def get_tiquete(
-    session: AsyncSession, tiquete_id: int
-) -> tuple | None:
-    """TODO: Consultar el tiquete con pasajero, asiento, viaje, ruta y compra."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+async def get_tiquetes_usuario(session: AsyncSession, user_id: int) -> list[tuple]:
+    return list((await session.execute(
+        _tiquetes_query().where(Compra.id_usuario == user_id)
+        .order_by(Tiquete.emitido_en.desc(), Tiquete.id_tiquete.desc())
+    )).all())
+
+
+async def get_tiquete(session: AsyncSession, tiquete_id: int) -> tuple | None:
+    return (await session.execute(
+        _tiquetes_query().where(Tiquete.id_tiquete == tiquete_id)
+    )).one_or_none()
 
 
 async def get_silla(session: AsyncSession, silla_id: int) -> SillaBus | None:
-    """TODO: Consultar la silla por su clave primaria."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    return await session.get(SillaBus, silla_id)
 
 
 async def get_sillas_viaje(
     session: AsyncSession, viaje_id: int, bus_id: int
 ) -> dict[int, SillaBus]:
-    """TODO: Consultar las sillas del bus y devolverlas en un mapa por ID de silla."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    sillas = await session.scalars(
+        select(SillaBus).join(Viaje, Viaje.id_bus == SillaBus.id_bus)
+        .where(Viaje.id_viaje == viaje_id, SillaBus.id_bus == bus_id)
+        .order_by(SillaBus.id_silla)
+    )
+    return {silla.id_silla: silla for silla in sillas}
 
 
 async def get_reserva_por_silla(
     session: AsyncSession, viaje_id: int, silla_id: int
 ) -> ReservaSilla | None:
-    """TODO: Buscar una reserva activa o confirmada para el par viaje/silla."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    return await session.scalar(select(ReservaSilla).where(
+        ReservaSilla.id_viaje == viaje_id, ReservaSilla.id_silla == silla_id,
+        ReservaSilla.estado.in_([EstadoReserva.ACTIVA, EstadoReserva.CONFIRMADA]),
+    ))
+
+
+async def get_viaje(session: AsyncSession, viaje_id: int, *, bloquear=False) -> Viaje | None:
+    query = select(Viaje).where(Viaje.id_viaje == viaje_id).options(selectinload(Viaje.ruta))
+    if bloquear:
+        query = query.with_for_update()
+    return await session.scalar(query.execution_options(populate_existing=True))
+
+
+async def bloquear_sillas(session: AsyncSession, bus_id: int, ids: list[int]) -> list[SillaBus]:
+    # Orden estable para solicitudes con varias sillas en distinto orden.
+    return list(await session.scalars(
+        select(SillaBus).where(SillaBus.id_bus == bus_id, SillaBus.id_silla.in_(ids))
+        .order_by(SillaBus.id_silla).with_for_update()
+        .execution_options(populate_existing=True)
+    ))
+
+
+async def get_reserva(session: AsyncSession, reserva_id: int) -> ReservaSilla | None:
+    return await session.get(ReservaSilla, reserva_id)
+
+
+async def mapa_ocupacion(session: AsyncSession, viaje_id: int, now: datetime) -> dict[int, str]:
+    reservas = await session.execute(select(ReservaSilla.id_silla, ReservaSilla.estado).where(
+        ReservaSilla.id_viaje == viaje_id, _vigente(now),
+    ))
+    mapa = {id_silla: ('OCUPADA' if estado == EstadoReserva.CONFIRMADA else 'RESERVADA')
+            for id_silla, estado in reservas}
+    vendidos = await session.scalars(select(Tiquete.id_silla).where(
+        Tiquete.id_viaje == viaje_id, Tiquete.estado == EstadoTiquete.VENDIDO,
+    ))
+    mapa.update({id_silla: 'OCUPADA' for id_silla in vendidos})
+    return mapa

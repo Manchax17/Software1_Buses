@@ -19,8 +19,8 @@ from main import app
 from pagos import repository as pagos_repo
 from usuarios import repository as usuarios_repo
 from usuarios.models import Usuario
-from ventas import repository as ventas_repo
-from ventas.service import expire_reservations
+
+
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def session():
             {"correo": "ana@example.com", "password": "Ejemplo123"},
         ),
         ("despacho", "GET", "/api/ciudades", None),
-        ("ventas", "GET", "/api/compras/1", None),
+
         ("pagos", "GET", "/api/pagos/1", None),
         ("cancelaciones", "GET", "/api/cancelaciones/cotizacion/1", None),
     ],
@@ -63,12 +63,12 @@ async def test_rutas_de_negocio_devuelven_501(modulo, metodo, ruta, datos, sessi
     [
         (usuarios_repo.get_user_by_email, ("ana@example.com",)),
         (despacho_repo.list_ciudades, ()),
-        (ventas_repo.get_compra, (1,)),
+
         (pagos_repo.get_pago_por_compra, (1,)),
         (cancelaciones_repo.get_cancelacion, (1,)),
-        (expire_reservations, ()),
+
     ],
-    ids=["usuarios", "despacho", "ventas", "pagos", "cancelaciones", "expiracion"],
+    ids=["usuarios", "despacho", "pagos", "cancelaciones"],
 )
 async def test_operaciones_pendientes_no_acceden_a_la_sesion(operacion, parametros, session):
     with pytest.raises(PendingFeatureError):
@@ -83,7 +83,7 @@ def test_calculo_de_reembolso_tambien_esta_pendiente():
 
 
 @pytest.mark.parametrize("habilitado", [False, True], ids=["deshabilitado", "habilitado"])
-async def test_arranque_no_programa_expiracion_pendiente(habilitado, monkeypatch):
+async def test_arranque_programa_expiracion_solo_si_habilitado(habilitado, monkeypatch):
     monkeypatch.setattr(scheduler.settings, "scheduler_enabled", habilitado)
     constructor = Mock()
     monkeypatch.setattr(scheduler, "AsyncIOScheduler", constructor)
@@ -92,5 +92,8 @@ async def test_arranque_no_programa_expiracion_pendiente(habilitado, monkeypatch
             response = await client.get("/")
         assert response.status_code == 200
         assert response.json()["documentacion"] == "/docs"
-        constructor.assert_not_called()
+        if habilitado:
+            constructor.return_value.add_job.assert_called_once()
+        else:
+            constructor.assert_not_called()
     assert scheduler.scheduler is None
