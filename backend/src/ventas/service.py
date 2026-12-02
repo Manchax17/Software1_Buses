@@ -1,40 +1,165 @@
-"""Reglas de negocio de ventas.
+"""Reglas de reservas temporales y consulta de compras y tiquetes."""
 
-Responsable: Raúl Duván. Completar los TODO sin cambiar los contratos públicos.
-"""
+from datetime import UTC, datetime, timedelta
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from compartido.exceptions import PendingFeatureError
+from compartido.database import SessionFactory
+from compartido.enums import EstadoCompra, EstadoReserva, EstadoSilla, EstadoViaje, RolUsuario
+from compartido.exceptions import ConflictError, NotFoundError, PermissionError
+from despacho.schemas import SillaMapaOut
 from usuarios.models import Usuario
-from ventas import repository  # noqa: F401 - registra los modelos del módulo
-from ventas.schemas import CompraCreate, CompraOut, TiqueteOut
-
-_PENDING_DETAIL = "Funcionalidad pendiente: ventas."
-
-
-async def crear_compra(
-    session: AsyncSession, user: Usuario, data: CompraCreate
-) -> CompraOut:
-    """TODO: Validar viaje, pasajeros y sillas; reservar sin sobreventa en una transacción."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+from ventas import repository
+from ventas.models import Compra, Pasajero, ReservaSilla
+from ventas.schemas import CompraCreate, CompraOut, PasajeroOut, ReservaOut, TiqueteOut
 
 
-async def obtener_compra(
-    session: AsyncSession, compra_id: int, user: Usuario
-) -> CompraOut:
-    """TODO: Verificar el propietario o rol de administrador y mostrar las reservas de la compra."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+def _autorizar(compra: Compra, user: Usuario) -> None:
+    if compra.id_usuario != user.id_usuario and user.rol != RolUsuario.ADMINISTRADOR:
+        raise PermissionError("No tienes permiso para consultar esta compra")
+
+
+async def _compra_out(session: AsyncSession, compra: Compra) -> CompraOut:
+    reservas = sorted(compra.reservas, key=lambda reserva: reserva.id_reserva)
+    if not reservas:
+        raise ConflictError("La compra no tiene reservas asociadas")
+    viaje = await repository.get_viaje(session, reservas[0].id_viaje)
+    sillas = await repository.get_sillas_viaje(session, viaje.id_viaje, viaje.id_bus)
+    return CompraOut(
+        id_compra=compra.id_compra, id_usuario=compra.id_usuario,
+        fecha_hora=compra.fecha_hora, total=compra.total, estado=compra.estado,
+        id_viaje=reservas[0].id_viaje,
+        pasajeros=[PasajeroOut.model_validate(p) for p in sorted(compra.pasajeros, key=lambda p: p.id_pasajero)],
+        reservas=[ReservaOut(
+            id_reserva=r.id_reserva, id_viaje=r.id_viaje, id_silla=r.id_silla,
+            numero_silla=sillas[r.id_silla].numero if r.id_silla in sillas else None,
+            estado=r.estado, fecha_hora_expiracion=r.fecha_hora_expiracion,
+        ) for r in reservas],
+    )
+
+
+async def crear_compra(session: AsyncSession, user: Usuario, data: CompraCreate) -> CompraOut:
+    """Confirmar compra y reservas juntas, incluso con el autobegin de autenticación."""
+    try:
+        viaje = await repository.get_viaje(session, data.id_viaje, bloquear=True)
+        if viaje is None:
+            raise NotFoundError("Viaje no encontrado")
+        if viaje.estado != EstadoViaje.PROGRAMADO:
+            raise ConflictError("El viaje debe estar PROGRAMADO")
+        ids = [p.id_silla for p in data.pasajeros]
+        sillas = await repository.bloquear_sillas(session, viaje.id_bus, ids)
+        now = datetime.now(UTC)  # Después de esperar los bloqueos.
+        if viaje.fecha_hora_salida <= now:
+            raise ConflictError("El viaje ya inició")
+        if len(sillas) != len(ids) or any(s.estado != EstadoSilla.HABILITADA for s in sillas):
+            raise ConflictError("Las sillas deben estar habilitadas y pertenecer al bus del viaje")
+        await repository.expirar_reservas_vencidas(session, viaje.id_viaje, now)
+        if await repository.sillas_ocupadas(session, viaje.id_viaje, ids, now):
+            raise ConflictError("Una o más sillas ya están reservadas u ocupadas")
+        compra = Compra(
+            id_usuario=user.id_usuario, fecha_hora=now,
+            total=viaje.ruta.tarifa_base * len(ids), estado=EstadoCompra.PENDIENTE_PAGO,
+            pasajeros=[Pasajero(nombre=p.nombre, documento=p.documento) for p in data.pasajeros],
+            reservas=[ReservaSilla(
+                id_viaje=viaje.id_viaje, id_silla=id_silla, estado=EstadoReserva.ACTIVA,
+                fecha_hora_reserva=now, fecha_hora_expiracion=now + timedelta(minutes=10),
+            ) for id_silla in ids],
+        )
+        session.add(compra)
+        await session.flush()
+        response = await _compra_out(session, compra)
+        await session.commit()
+        return response
+    except IntegrityError as exc:
+        await session.rollback()
+        # Los índices parciales son una segunda barrera contra la sobreventa.
+        if 'uq_reserva_silla_activa_confirmada' in str(exc.orig):
+            raise ConflictError("Una o más sillas ya están reservadas") from exc
+        raise
+    except Exception:
+        await session.rollback()
+        raise
+
+
+async def obtener_compra(session: AsyncSession, compra_id: int, user: Usuario) -> CompraOut:
+    compra = await repository.get_compra(session, compra_id)
+    if compra is None:
+        raise NotFoundError("Compra no encontrada")
+    _autorizar(compra, user)
+    try:
+        for viaje_id in sorted({r.id_viaje for r in compra.reservas}):
+            await repository.expirar_reservas_vencidas(session, viaje_id, datetime.now(UTC))
+        compra = await repository.get_compra(session, compra_id)
+        response = await _compra_out(session, compra)
+        await session.commit()
+        return response
+    except Exception:
+        await session.rollback()
+        raise
+
+
+def _tiquete_out(row: tuple) -> TiqueteOut:
+    t, pasajero, silla, viaje, ruta, compra, origen, destino, cancelacion = row
+    return TiqueteOut(
+        id_tiquete=t.id_tiquete, codigo_tiquete=t.codigo_tiquete,
+        id_compra=t.id_compra, id_viaje=t.id_viaje, id_pasajero=t.id_pasajero,
+        nombre_pasajero=pasajero.nombre, documento_pasajero=pasajero.documento,
+        id_silla=t.id_silla, numero_silla=silla.numero, precio=t.precio,
+        estado=t.estado, emitido_en=t.emitido_en, origen=origen, destino=destino,
+        fecha_hora_salida=viaje.fecha_hora_salida, fecha_hora_llegada=viaje.fecha_hora_llegada,
+        fecha_cancelacion=cancelacion.fecha_hora if cancelacion else None,
+        porcentaje_reembolso=cancelacion.porcentaje_reembolso if cancelacion else None,
+        monto_reembolso=cancelacion.monto_reembolso if cancelacion else None,
+    )
 
 
 async def mis_tiquetes(session: AsyncSession, user: Usuario) -> list[TiqueteOut]:
-    """TODO: Devolver los tiquetes del usuario con asiento, viaje e información de cancelación."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    return [_tiquete_out(row) for row in await repository.get_tiquetes_usuario(session, user.id_usuario)]
+
+
+async def obtener_tiquete(session: AsyncSession, tiquete_id: int, user: Usuario) -> TiqueteOut:
+    row = await repository.get_tiquete(session, tiquete_id)
+    if row is None:
+        raise NotFoundError("Tiquete no encontrado")
+    _autorizar(row[5], user)
+    return _tiquete_out(row)
+
+
+async def consultar_disponibilidad(session: AsyncSession, viaje_id: int) -> list[SillaMapaOut]:
+    viaje = await repository.get_viaje(session, viaje_id)
+    if viaje is None:
+        raise NotFoundError("Viaje no encontrado")
+    sillas = await repository.get_sillas_viaje(session, viaje_id, viaje.id_bus)
+    ocupacion = await repository.mapa_ocupacion(session, viaje_id, datetime.now(UTC))
+    return [SillaMapaOut(
+        id_silla=s.id_silla, numero=s.numero,
+        estado='INHABILITADA' if s.estado != EstadoSilla.HABILITADA else ocupacion.get(s.id_silla, 'LIBRE'),
+    ) for s in sillas.values()]
+
+
+async def obtener_reserva(session: AsyncSession, reserva_id: int, user: Usuario) -> ReservaOut:
+    reserva = await repository.get_reserva(session, reserva_id)
+    if reserva is None:
+        raise NotFoundError("Reserva no encontrada")
+    compra = await obtener_compra(session, reserva.id_compra, user)
+    return next(r for r in compra.reservas if r.id_reserva == reserva_id)
 
 
 async def expire_reservations(session: AsyncSession | None = None) -> int:
-    """
-    TODO: Expirar reservas vencidas y compras sin reservas vigentes;
-    coordinar la reactivación del job.
-    """
-    raise PendingFeatureError(_PENDING_DETAIL)
+    if session is None:
+        async with SessionFactory() as own_session:
+            return await expire_reservations(own_session)
+    try:
+        total = await repository.expirar_reservas_vencidas(session, None, datetime.now(UTC))
+        await session.commit()
+        return total
+    except Exception:
+        await session.rollback()
+        raise
+
+
+# Nombres de la guía; se conservan también los contratos del router y del job.
+crear_reserva = crear_compra
+listar_mis_tiquetes = mis_tiquetes
+expirar_reservas_vencidas = expire_reservations

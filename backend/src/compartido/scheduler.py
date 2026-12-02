@@ -9,8 +9,8 @@ from ventas.service import expire_reservations
 
 logger = logging.getLogger(__name__)
 
-# TODO (Raúl Duván): habilitar el job cuando expire_reservations esté implementada.
-_EXPIRATION_READY = False
+# La expiración de ventas está implementada y disponible para el job.
+_EXPIRATION_READY = True
 
 scheduler: AsyncIOScheduler | None = None
 
