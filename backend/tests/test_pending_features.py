@@ -14,7 +14,6 @@ from compartido import scheduler
 from compartido.auth import get_current_user
 from compartido.database import get_session
 from compartido.exceptions import PendingFeatureError
-from despacho import repository as despacho_repo
 from main import app
 from pagos import repository as pagos_repo
 from usuarios import repository as usuarios_repo
@@ -42,7 +41,6 @@ def session():
             "usuarios", "POST", "/api/usuarios/ingresar",
             {"correo": "ana@example.com", "password": "Ejemplo123"},
         ),
-        ("despacho", "GET", "/api/ciudades", None),
 
         ("pagos", "GET", "/api/pagos/1", None),
         ("cancelaciones", "GET", "/api/cancelaciones/cotizacion/1", None),
@@ -62,13 +60,12 @@ async def test_rutas_de_negocio_devuelven_501(modulo, metodo, ruta, datos, sessi
     ("operacion", "parametros"),
     [
         (usuarios_repo.get_user_by_email, ("ana@example.com",)),
-        (despacho_repo.list_ciudades, ()),
 
         (pagos_repo.get_pago_por_compra, (1,)),
         (cancelaciones_repo.get_cancelacion, (1,)),
 
     ],
-    ids=["usuarios", "despacho", "pagos", "cancelaciones"],
+    ids=["usuarios", "pagos", "cancelaciones"],
 )
 async def test_operaciones_pendientes_no_acceden_a_la_sesion(operacion, parametros, session):
     with pytest.raises(PendingFeatureError):
