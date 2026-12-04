@@ -10,7 +10,6 @@ from compartido import scheduler
 from compartido.auth import get_current_user
 from compartido.database import get_session
 from compartido.exceptions import PendingFeatureError
-from despacho import repository as despacho_repo
 from main import app
 from usuarios import repository as usuarios_repo
 from usuarios.models import Usuario

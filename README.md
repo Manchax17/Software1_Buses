@@ -77,6 +77,21 @@ alembic current
 uvicorn main:app --app-dir src --reload --port 8003
 ```
 
+#### Semilla operativa: diciembre de 2026
+
+Desde `backend/`, apuntá `DATABASE_URL` y `ALEMBIC_DATABASE_URL` a la misma base PostgreSQL local y descartable de desarrollo o pruebas. El nombre debe terminar en `_dev` o `_test` (por ejemplo, `transporte_dev`); usá `ENVIRONMENT=local` o `ENVIRONMENT=test`. Aplicá las migraciones y ejecutá:
+
+```bash
+alembic upgrade head
+python scripts/seed_dev.py --diciembre-2026 --confirmar-base transporte_dev
+```
+
+El modo agrega 620 viajes ficticios (20 salidas diarias), 20 buses y 30 conductores; no crea ventas ni cuentas. Busca fechas futuras de diciembre de 2026 en el frontend, por ejemplo Pamplona → Cúcuta el 15/12 si todavía no llegó ese día. La búsqueda pública muestra solo viajes programados; la semilla clasifica los que ya empezaron o terminaron según la hora de Colombia. Volver a ejecutar no duplica registros y puede actualizar el estado de los viajes propios a medida que avanza el reloj.
+
+Las rutas activas que ya existan conservan sus tarifas y duraciones si son compatibles con el horario. Por ejemplo, la semilla anterior deja Pamplona → Cúcuta en $25.000 y 110 minutos, y Bucaramanga → Pamplona en $45.000. Las otras tarifas y duraciones son ilustrativas. El modelo no tiene terminales.
+
+Corré el modo de diciembre sin otros procesos escribiendo en la base. Si hay un conflicto de escritura o los recursos de demostración ya se usaron para otros viajes, la carga se cancela sin dejar filas parciales. Sin opciones, `python scripts/seed_dev.py` sigue siendo la semilla anterior, que incluye las cuentas de demostración.
+
 ### Migraciones: protección de datos existentes
 
 `0001_esquema_inicial` crea el esquema base. `0002_contratos_equipo` queda en el historial. [`0003_limpieza_diagrama`](backend/alembic/versions/0003_limpieza_diagrama.py) retira columnas históricas ajenas al alcance y vuelve a exigir el hash de contraseña de usuario. Alembic administra el esquema; Docker solo inicia PostgreSQL.
