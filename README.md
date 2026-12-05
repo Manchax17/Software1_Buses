@@ -24,6 +24,26 @@ El archivo [`CODEOWNERS`](CODEOWNERS) está en la raíz y asigna todos los archi
 
 Requisitos: Docker con Compose, Python 3.12 o posterior y Node.js 20.x desde 20.19.0, o Node.js 22.12.0 o posterior.
 
+### Demostración rápida con 620 viajes
+
+Con Docker local ejecutándose, prepara una vez el entorno de demostración desde la raíz (las versiones fijadas son compatibles entre sí):
+
+```bash
+cd backend
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]" "fastapi==0.165.1" "opentelemetry-api==1.45.2"
+```
+
+Después, desde `backend/`, inicia todo el backend con un solo comando:
+
+```bash
+python3 scripts/demo_seed.py
+```
+
+El script usa el socket local `/var/run/docker.sock`, crea un PostgreSQL 18 descartable con puerto aleatorio solo en loopback, aplica Alembic, carga los 620 viajes de diciembre de 2026 y sirve la API en `127.0.0.1:8003`. No usa una base existente ni lee archivos `.env`. Al terminar con Ctrl+C (o SIGTERM), detiene y elimina su contenedor y sus datos; cada ejecución empieza de cero. Requiere acceso al socket local de Docker; no usa un daemon remoto. Para otra API simultánea, usa `python3 scripts/demo_seed.py --port 8004` y configura el proxy del frontend según se indica abajo. En otra terminal inicia Vite como se explica en **Frontend**. Las fechas pasadas no aparecen como viajes programados.
+
+Las instrucciones siguientes son la alternativa manual para una base de desarrollo persistente.
+
 ### PostgreSQL 18
 
 En la raíz, **solo si aún no existe un `.env` local**, crea uno a partir de la plantilla versionada:
