@@ -4,6 +4,7 @@ from functools import lru_cache
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
@@ -24,9 +25,11 @@ class Settings(BaseSettings):
         "@localhost:5432/transporte_db"
     )
 
+    database_host: str = ""
     jwt_secret: str = "cambiar-este-secreto-solo-para-desarrollo-local"
     jwt_algorithm: str = "HS256"
     jwt_expiration_minutes: int = 30
+    google_client_id: str = ""
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
@@ -46,6 +49,13 @@ class Settings(BaseSettings):
     def async_database_url(self) -> str:
         """Normaliza la URL para el driver asíncrono asyncpg."""
 
+        url = self._normalized_url()
+        host = self.database_host.strip()
+        if host:
+            url = make_url(url).set(host=host).render_as_string(hide_password=False)
+        return url
+
+    def _normalized_url(self) -> str:
         url = self.database_url.strip()
         if url.startswith("postgresql+asyncpg://"):
             return url

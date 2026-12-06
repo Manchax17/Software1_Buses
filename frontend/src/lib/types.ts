@@ -30,6 +30,11 @@ export interface Usuario {
   estado: EstadoGeneral;
 }
 
+export interface GoogleChallenge {
+  client_id: string;
+  nonce: string;
+}
+
 export interface TokenResponse {
   access_token: string;
   token_type: string;

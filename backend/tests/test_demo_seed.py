@@ -40,6 +40,7 @@ if args[0] == 'run': print('fake-container-id')
 import json, os, sys
 args = sys.argv[1:]
 with open(LOG, 'a') as f: f.write(json.dumps(['python', *args, os.getcwd(), os.environ['DATABASE_URL'], os.environ['ALEMBIC_DATABASE_URL']]) + '\\n')
+with open(LOG, 'a') as f: f.write(json.dumps(['google-env', 'uvicorn' in args, os.environ.get('GOOGLE_CLIENT_ID'), os.environ.get('DEMO_UNRELATED_FLAG')]) + '\\n')
 if os.path.exists(FAIL_SEED) and 'seed_dev.py' in ' '.join(args): sys.exit(7)
 if os.path.exists(WAIT_API) and 'uvicorn' in args:
  import time
@@ -49,6 +50,8 @@ if os.path.exists(WAIT_API) and 'uvicorn' in args:
         docker.chmod(0o755)
         python.chmod(0o755)
         self.env = {**os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"], "CALL_LOG": str(self.log)}
+        self.env.pop("GOOGLE_CLIENT_ID", None)
+        self.env.pop("DEMO_UNRELATED_FLAG", None)
 
     def run_cli(self, *args, **env):
         return subprocess.run([sys.executable, str(self.root / 'scripts/demo_seed.py'), *args], cwd=self.root, env={**self.env, **env}, text=True, capture_output=True, timeout=15)
@@ -67,6 +70,11 @@ if os.path.exists(WAIT_API) and 'uvicorn' in args:
         self.assertIn('postgres:18-alpine', run)
         self.assertIn('--rm', run)
         self.assertEqual(calls[-1][1], 'stop')
+        self.assertEqual([c for c in calls if c[0] == "google-env"], [
+            ["google-env", False, None, None],
+            ["google-env", False, None, None],
+            ["google-env", True, None, None],
+        ])
         py = [c for c in calls if c[0] == 'python']
         self.assertEqual(len(py), 3)
         self.assertIn('alembic', py[0])
@@ -81,6 +89,20 @@ if os.path.exists(WAIT_API) and 'uvicorn' in args:
             self.assertFalse(Path(call[-3]).is_relative_to(self.root))
             password = call[-2].split(':', 2)[2].split('@')[0]
             self.assertNotIn(password, result.stdout + result.stderr)
+
+    def test_only_the_api_receives_the_optional_public_google_client_id(self):
+        public_id = "demo-test.apps.googleusercontent.com"
+        result = self.run_cli(GOOGLE_CLIENT_ID=public_id, DEMO_UNRELATED_FLAG="ignore-me")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            0, "December demo seed loaded. Starting API at http://127.0.0.1:8003.\n", "",
+        ))
+        calls = self.calls()
+        self.assertEqual([c for c in calls if c[0] == "google-env"], [
+            ["google-env", False, None, None],
+            ["google-env", False, None, None],
+            ["google-env", True, public_id, None],
+        ])
+        self.assertEqual(calls[-1][1], "stop")
 
     def test_seed_failure_still_stops_container_and_does_not_launch_api(self):
         (self.root / 'fail_seed').touch()

@@ -23,6 +23,7 @@ TABLAS = 17
 
 REVISION_0002 = "0002_contratos_equipo"
 REVISION_0003 = "0003_limpieza_diagrama"
+REVISION_0004 = "0004_google_identity"
 GUARD_HASH = "0003: existen usuarios sin hash de contraseña"
 GUARD_USUARIO = "0003: existen valores de autenticación externa o seguridad de cuenta"
 GUARD_CIUDAD = "0003: existen códigos DANE o coordenadas"
@@ -135,7 +136,7 @@ def test_0003_retira_campos_vacios_y_restablece_0002_sin_perder_filas(postgres_u
         assert historical[0] == [(REVISION_0002,)]
         assert historical[3]["password_hash"] == "YES"
 
-        run_alembic(async_url, "upgrade head")
+        run_alembic(async_url, f"upgrade {REVISION_0003}")
         assert _snapshot(conn)[0] == [(REVISION_0003,)]
         assert _columns(conn, "usuario")["password_hash"] == "NO"
         assert _columns(conn, "ciudad") == {"id_ciudad": "NO", "nombre": "NO"}
@@ -152,7 +153,7 @@ def test_0003_retira_campos_vacios_y_restablece_0002_sin_perder_filas(postgres_u
 @pytest.mark.integration
 def test_0003_no_inventa_valores_requeridos_al_bajar(postgres_urls):
     url, async_url = postgres_urls
-    run_alembic(async_url, "upgrade head")
+    run_alembic(async_url, f"upgrade {REVISION_0003}")
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute("INSERT INTO ciudad (nombre) VALUES ('Origen')")
         conn.execute("INSERT INTO usuario (nombre, correo, password_hash) VALUES ('U', 'u@example.com', 'hash')")
@@ -196,7 +197,7 @@ def test_0003_no_descarta_datos_de_productos_legados(postgres_urls, table, inser
         rows_query = sql.SQL("SELECT to_jsonb(t) FROM {} t").format(sql.Identifier(table))
         before = _snapshot(conn), _schema_snapshot(conn), conn.execute(rows_query).fetchall()
         with pytest.raises(AssertionError, match=f"0003: {table} contiene datos fuera del diagrama"):
-            run_alembic(async_url, "upgrade head")
+            run_alembic(async_url, f"upgrade {REVISION_0003}")
         assert (_snapshot(conn), _schema_snapshot(conn), conn.execute(rows_query).fetchall()) == before
 
 
@@ -229,7 +230,7 @@ def test_0003_rechaza_cada_valor_obsoleto_y_hash_ausente(postgres_urls):
             conn.execute(change)
             before = _snapshot(conn)
             with pytest.raises(AssertionError, match=guard):
-                run_alembic(async_url, "upgrade head")
+                run_alembic(async_url, f"upgrade {REVISION_0003}")
             assert _snapshot(conn) == before
             conn.execute("UPDATE ciudad SET codigo_dane = NULL, latitud = NULL, longitud = NULL")
             conn.execute(
@@ -273,7 +274,7 @@ def test_0003_preserva_escritura_concurrente_al_subir(postgres_urls, table, isol
                 sql.SQL("UPDATE {} SET {} = %s").format(sql.Identifier(table), sql.Identifier(column)),
                 (value,),
             )
-            migration = worker.submit(run_alembic, async_url, "upgrade head")
+            migration = worker.submit(run_alembic, async_url, f"upgrade {REVISION_0003}")
             deadline = monotonic() + 10
             while True:
                 waiting, = observer.execute(
@@ -295,6 +296,39 @@ def test_0003_preserva_escritura_concurrente_al_subir(postgres_urls, table, isol
         rows = before[2] if table == "ciudad" else before[1]
         rows[0][0][column] = stored
         assert _snapshot(observer) == before
+
+
+@pytest.mark.integration
+def test_0004_conserva_cuentas_locales_y_protege_la_identidad_google(postgres_urls):
+    url, async_url = postgres_urls
+    run_alembic(async_url, f"upgrade {REVISION_0003}")
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("INSERT INTO usuario (nombre, correo, password_hash) VALUES ('Local', 'local@example.com', 'hash')")
+        local = conn.execute("SELECT * FROM usuario").fetchone()
+        run_alembic(async_url, "upgrade head")
+        assert _snapshot(conn)[0] == [(REVISION_0004,)]
+        assert conn.execute("SELECT * FROM usuario").fetchone() == (*local, None)
+        insert = "INSERT INTO usuario (nombre, correo, password_hash, google_sub) VALUES ('Google', %s, %s, %s)"
+        conn.execute(insert, ("google@example.com", None, "google-id"))
+        for password_hash, subject in ((None, None), ("hash", "otro-google-id"), (None, "")):
+            with pytest.raises(psycopg.errors.CheckViolation) as error:
+                conn.execute(insert, ("otro@example.com", password_hash, subject))
+            assert error.value.diag.constraint_name == "ck_usuario_metodo_autenticacion"
+        with pytest.raises(psycopg.errors.UniqueViolation) as error:
+            conn.execute(insert, ("otro@example.com", None, "google-id"))
+        assert error.value.diag.constraint_name == "uq_usuario_google_sub"
+        for subject in ("otro-google-id", None):
+            with pytest.raises(psycopg.errors.CheckViolation, match="identidad de Google es inmutable"):
+                conn.execute("UPDATE usuario SET google_sub = %s WHERE correo = 'google@example.com'", (subject,))
+        before = _snapshot(conn)
+        with pytest.raises(AssertionError, match="0004: downgrade descartaría identidades de Google"):
+            run_alembic(async_url, f"downgrade {REVISION_0003}")
+        assert _snapshot(conn) == before
+        conn.execute("DELETE FROM usuario WHERE google_sub IS NOT NULL")
+        run_alembic(async_url, f"downgrade {REVISION_0003}")
+        assert _snapshot(conn)[0] == [(REVISION_0003,)]
+        assert _columns(conn, "usuario")["password_hash"] == "NO"
+        assert conn.execute("SELECT * FROM usuario").fetchone() == local
 
 
 @pytest.mark.integration

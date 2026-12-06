@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from compartido import scheduler
 from compartido.auth import get_current_user
 from compartido.database import get_session
-from compartido.exceptions import PendingFeatureError
 from despacho import repository as despacho_repo
 from main import app
 from usuarios import repository as usuarios_repo
@@ -41,14 +40,15 @@ def session():
         ),
     ],
 )
-async def test_rutas_de_negocio_devuelven_501(modulo, metodo, ruta, datos, session, monkeypatch):
+async def test_ingreso_rechaza_una_cuenta_desconocida(modulo, metodo, ruta, datos, session, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_session, lambda: session)
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: Usuario(id_usuario=1))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.request(metodo, ruta, json=datos)
-    assert response.status_code == 501, response.text
-    assert response.json() == {"code": "pendiente", "detail": f"Funcionalidad pendiente: {modulo}."}
-    assert session.mock_calls == []
+    assert response.status_code == 401
+    assert response.json() == {"code": "no_autenticado", "detail": "Credenciales inválidas."}
+    session.execute.assert_awaited_once()
+    session.commit.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -58,10 +58,31 @@ async def test_rutas_de_negocio_devuelven_501(modulo, metodo, ruta, datos, sessi
     ],
     ids=["usuarios"],
 )
-async def test_operaciones_pendientes_no_acceden_a_la_sesion(operacion, parametros, session):
-    with pytest.raises(PendingFeatureError):
-        await operacion(session, *parametros)
-    assert session.mock_calls == []
+async def test_buscar_usuario_sin_coincidencia_devuelve_none(operacion, parametros, session):
+    assert await operacion(session, *parametros) is None
+    session.execute.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
+async def test_registro_finaliza_la_transaccion_antes_de_responder(session, monkeypatch):
+    datos = SimpleNamespace(nombre="Cliente de prueba", correo="nueva-cuenta@example.com")
+    cuenta = Usuario(id_usuario=8, nombre=datos.nombre, correo=datos.correo, rol="CLIENTE", estado="ACTIVO")
+
+    async def crear_cuenta(db, payload):
+        assert db is session
+        assert payload is datos
+        return cuenta
+
+    monkeypatch.setattr("usuarios.service.register_user", crear_cuenta)
+    from usuarios.router import registro
+
+    response = await registro(datos, session)
+
+    assert response.model_dump() == {
+        "id_usuario": 8, "nombre": datos.nombre, "correo": datos.correo,
+        "rol": "CLIENTE", "estado": "ACTIVO",
+    }
+    session.commit.assert_awaited_once_with()
 
 
 @pytest.fixture

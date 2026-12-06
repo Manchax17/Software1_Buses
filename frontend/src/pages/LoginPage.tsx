@@ -1,10 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 
+import { GoogleSignIn } from "../components/GoogleSignIn";
 import { EyeIcon, EyeOffIcon, LockIcon, MailIcon } from "../components/Icons";
 import { api } from "../lib/api";
 import type { TokenResponse } from "../lib/types";
@@ -22,7 +23,10 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
-  const from = (location.state as { from?: string } | null)?.from ?? "/";
+  const returnPath = (location.state as { from?: unknown } | null)?.from;
+  const from = typeof returnPath === "string" && returnPath.startsWith("/") &&
+    !returnPath.startsWith("//") && !/[\\\x00-\x1f\x7f]/.test(returnPath) ? returnPath : "/";
+  const sessionStarted = useRef(false);
 
   const {
     register,
@@ -33,10 +37,12 @@ export function LoginPage() {
     defaultValues: { correo: "", password: "" },
   });
 
-  const startSession = (data: TokenResponse) => {
+  const startSession = useCallback((data: TokenResponse) => {
+    if (sessionStarted.current) return;
+    sessionStarted.current = true;
     login(data.access_token, data.usuario);
     navigate(from, { replace: true });
-  };
+  }, [from, login, navigate]);
 
   const mutation = useMutation({
     mutationFn: (data: LoginForm) => api.login(data.correo, data.password),
@@ -139,6 +145,8 @@ export function LoginPage() {
           {mutation.isPending ? "Ingresando…" : "Ingresar"}
         </button>
       </form>
+
+      <GoogleSignIn onSuccess={startSession} />
 
       <div className="mt-8 border-t border-line pt-6 text-center text-sm text-slate-600">
         ¿No tienes cuenta?{" "}

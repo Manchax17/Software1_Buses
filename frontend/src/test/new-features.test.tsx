@@ -303,12 +303,16 @@ it("conserva la sesión y accede a mis tiquetes si la verificación devuelve 501
 it.each([
   ["/ingresar", "Bienvenido de nuevo"],
   ["/registro", "Crea tu cuenta"],
-])("solo ofrece autenticación local en %s", async (path, heading) => {
+])("mantiene disponible la autenticación local en %s", async (path, heading) => {
   renderRoute(path);
   expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
   expect(screen.getByLabelText("Correo electrónico")).toBeVisible();
   expect(screen.getByLabelText("Contraseña")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /con Google/i })).not.toBeInTheDocument();
+  if (path === "/ingresar") {
+    expect(screen.getByRole("button", { name: "Iniciar sesión con Google" })).toBeDisabled();
+  } else {
+    expect(screen.queryByRole("button", { name: "Iniciar sesión con Google" })).not.toBeInTheDocument();
+  }
 });
 
 it("busca por origen y destino escritos manualmente y por fecha", async () => {

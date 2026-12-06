@@ -5,12 +5,14 @@ from datetime import datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
     Identity,
     Index,
     String,
+    UniqueConstraint,
     func,
     text,
 )
@@ -22,12 +24,22 @@ from compartido.enums import EstadoGeneral, RolUsuario, enum_values
 
 class Usuario(Base):
     __tablename__ = "usuario"
+    __table_args__ = (
+        UniqueConstraint("google_sub", name="uq_usuario_google_sub"),
+        CheckConstraint(
+            "(google_sub IS NULL AND password_hash IS NOT NULL) OR "
+            "(google_sub IS NOT NULL AND google_sub <> '' AND password_hash IS NULL)",
+            name="ck_usuario_metodo_autenticacion",
+        ),
+    )
+
     id_usuario: Mapped[int] = mapped_column(
         BigInteger, Identity(always=True), primary_key=True
     )
     nombre: Mapped[str] = mapped_column(String(120), nullable=False)
     correo: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    google_sub: Mapped[str | None] = mapped_column(String(255))
     rol: Mapped[RolUsuario] = mapped_column(
         Enum(RolUsuario, name="rol_usuario", values_callable=enum_values),
         nullable=False,
