@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from compartido import utils
 from compartido.database import SessionFactory
 from compartido.enums import EstadoCompra, EstadoReserva, EstadoSilla, EstadoViaje, RolUsuario
 from compartido.exceptions import ConflictError, NotFoundError, PermissionError
@@ -137,7 +138,7 @@ async def consultar_disponibilidad(session: AsyncSession, viaje_id: int) -> list
     if viaje is None:
         raise NotFoundError("Viaje no encontrado")
     sillas = await repository.get_sillas_viaje(session, viaje_id, viaje.id_bus)
-    ocupacion = await repository.mapa_ocupacion(session, viaje_id, datetime.now(UTC))
+    ocupacion = await repository.mapa_ocupacion(session, viaje_id, utils.utc_now())
     return [SillaMapaOut(
         id_silla=s.id_silla, numero=s.numero,
         estado='INHABILITADA' if s.estado != EstadoSilla.HABILITADA else ocupacion.get(s.id_silla, 'LIBRE'),

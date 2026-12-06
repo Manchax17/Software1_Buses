@@ -27,7 +27,7 @@ from despacho.schemas import (
 
 def _to_viaje_out(
     viaje: Viaje,
-    ruta,
+    ruta: Ruta,
     bus: Bus,
     conductor: Conductor,
     origen: str,
@@ -39,6 +39,7 @@ def _to_viaje_out(
         id_ruta=ruta.id_ruta,
         origen=origen,
         destino=destino,
+        tarifa_base=ruta.tarifa_base,
         fecha_hora_salida=viaje.fecha_hora_salida,
         fecha_hora_llegada=viaje.fecha_hora_llegada,
         estado=viaje.estado,
@@ -142,22 +143,11 @@ async def obtener_viaje(session: AsyncSession, viaje_id: int) -> ViajeDetalleOut
     viaje, ruta, bus, conductor, origen, destino = completo
     sillas_rows = await repository.get_sillas_mapa(session, viaje_id, bus.id_bus)
 
-    sillas_mapa: list[SillaMapaOut] = []
-    disponibles = 0
-    for silla, reservada, vendida in sillas_rows:
-        if silla.estado == EstadoSilla.INHABILITADA:
-            estado_mapa = "INHABILITADA"
-        elif vendida:
-            estado_mapa = "OCUPADA"
-        elif reservada:
-            estado_mapa = "RESERVADA"
-        else:
-            estado_mapa = "LIBRE"
-            disponibles += 1
-
-        sillas_mapa.append(
-            SillaMapaOut(id_silla=silla.id_silla, numero=silla.numero, estado=estado_mapa)
-        )
+    sillas_mapa = [
+        SillaMapaOut(id_silla=silla.id_silla, numero=silla.numero, estado=estado)
+        for silla, estado in sillas_rows
+    ]
+    disponibles = sum(silla.estado == "LIBRE" for silla in sillas_mapa)
 
     base = _to_viaje_out(viaje, ruta, bus, conductor, origen, destino, disponibles)
     return ViajeDetalleOut(**base.model_dump(), sillas=sillas_mapa)

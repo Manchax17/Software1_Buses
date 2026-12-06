@@ -2,12 +2,12 @@
 
 from datetime import datetime
 
-from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from cancelaciones.models import Cancelacion
-from compartido.enums import EstadoCompra, EstadoReserva, EstadoTiquete
+from compartido.enums import EstadoCompra, EstadoReserva, EstadoSilla, EstadoTiquete
 from despacho.models import Ciudad, Ruta, SillaBus, Viaje
 from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
 
@@ -159,14 +159,55 @@ async def get_reserva(session: AsyncSession, reserva_id: int) -> ReservaSilla | 
     return await session.get(ReservaSilla, reserva_id)
 
 
+def _ocupacion_por_silla(now: datetime):
+    # La silla es del conteo/mapa y el viaje puede estar un nivel más afuera.
+    # Correlacionar ambos explícitamente evita consultar otro viaje del mismo bus.
+    reserva = select(ReservaSilla.estado).where(
+        ReservaSilla.id_viaje == Viaje.id_viaje,
+        ReservaSilla.id_silla == SillaBus.id_silla,
+        _vigente(now),
+    ).correlate(Viaje, SillaBus)
+    vendido = select(1).where(
+        Tiquete.id_viaje == Viaje.id_viaje,
+        Tiquete.id_silla == SillaBus.id_silla,
+        Tiquete.estado == EstadoTiquete.VENDIDO,
+    ).correlate(Viaje, SillaBus).exists()
+    return reserva, vendido
+
+
+def silla_disponible(now: datetime):
+    reserva, vendido = _ocupacion_por_silla(now)
+    return and_(
+        SillaBus.estado == EstadoSilla.HABILITADA,
+        ~reserva.with_only_columns(1).exists(),
+        ~vendido,
+    )
+
+
+def sillas_mapa_stmt(viaje_id: int, now: datetime):
+    reserva, vendido = _ocupacion_por_silla(now)
+    # El índice parcial garantiza como máximo una reserva que cumpla _vigente.
+    estado_reserva = reserva.with_only_columns(case(
+        (ReservaSilla.estado == EstadoReserva.CONFIRMADA, "OCUPADA"),
+        else_="RESERVADA",
+    )).scalar_subquery()
+    estado_mapa = case(
+        (SillaBus.estado != EstadoSilla.HABILITADA, "INHABILITADA"),
+        (vendido, "OCUPADA"),
+        else_=func.coalesce(estado_reserva, "LIBRE"),
+    )
+    return (
+        select(SillaBus, estado_mapa.label("estado_mapa"))
+        .join(Viaje, Viaje.id_bus == SillaBus.id_bus)
+        .where(Viaje.id_viaje == viaje_id)
+        .order_by(SillaBus.id_silla)
+    )
+
+
 async def mapa_ocupacion(session: AsyncSession, viaje_id: int, now: datetime) -> dict[int, str]:
-    reservas = await session.execute(select(ReservaSilla.id_silla, ReservaSilla.estado).where(
-        ReservaSilla.id_viaje == viaje_id, _vigente(now),
-    ))
-    mapa = {id_silla: ('OCUPADA' if estado == EstadoReserva.CONFIRMADA else 'RESERVADA')
-            for id_silla, estado in reservas}
-    vendidos = await session.scalars(select(Tiquete.id_silla).where(
-        Tiquete.id_viaje == viaje_id, Tiquete.estado == EstadoTiquete.VENDIDO,
-    ))
-    mapa.update({id_silla: 'OCUPADA' for id_silla in vendidos})
-    return mapa
+    rows = await session.execute(sillas_mapa_stmt(viaje_id, now))
+    return {
+        silla.id_silla: estado
+        for silla, estado in rows.all()
+        if estado in ("OCUPADA", "RESERVADA")
+    }
