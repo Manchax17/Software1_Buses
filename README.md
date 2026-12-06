@@ -37,6 +37,16 @@ Del lado del frontend, en `frontend/`: `npm run dev` (portal en <http://localhos
 
 Requisitos: Docker con Compose, Python 3.12 o posterior y Node.js 20.x desde 20.19.0, o Node.js 22.12.0 o posterior.
 
+### Elegí un camino
+
+| Querés… | Usá | Dónde seguir |
+|---|---|---|
+| Probar la app ya, con datos ficticios y sin ensuciar tu base | `python3 scripts/demo_seed.py` desde `backend/` | **Demostración rápida** |
+| Probar el ingreso con Google con tu propia configuración | Perfil `api` de Compose + `npm run dev` | **Backend opcional en Docker Compose** y **Frontend** |
+| Controlar cada paso (migraciones, semillas) | PostgreSQL de Compose + `uvicorn` | **PostgreSQL 18** y **Backend** |
+
+No mezcles dos backends en el puerto `8003`. El ingreso con correo y con Google no requiere cargar la semilla de diciembre: alcanza con el esquema migrado.
+
 ### Demostración rápida con 620 viajes
 
 Con Docker local ejecutándose, prepara una vez el entorno de demostración desde la raíz (las versiones fijadas son compatibles entre sí):
@@ -129,6 +139,18 @@ alembic upgrade head
 python scripts/seed_dev.py --diciembre-2026 --confirmar-base transporte_dev
 ```
 
+El guard es estricto: con una base llamada `transporte_db` el comando responde `se requiere PostgreSQL local de desarrollo/pruebas y confirmar su nombre (_dev o _test)`. No es un fallo: es la protección que impide cargar datos ficticios en una base que no está marcada como descartable. Si tu `.env` usa `transporte_db` y querés esta semilla, creá una base aparte y apuntá ahí:
+
+```bash
+# nombre nuevo, sin tocar la base existente
+docker compose exec postgres createdb -U "$POSTGRES_USER" transporte_dev
+# en el .env: DATABASE_URL y ALEMBIC_DATABASE_URL con /transporte_dev
+cd backend && alembic upgrade head
+python scripts/seed_dev.py --diciembre-2026 --confirmar-base transporte_dev
+```
+
+El ingreso con correo o con Google **no necesita** esta semilla: solo requiere el esquema migrado y, si querés una cuenta de prueba, `python scripts/seed_dev.py` sin opciones.
+
 El modo agrega 620 viajes ficticios (20 salidas diarias), 20 buses y 30 conductores; no crea ventas ni cuentas. Busca fechas futuras de diciembre de 2026 en el frontend, por ejemplo Pamplona → Cúcuta el 15/12 si todavía no llegó ese día. La búsqueda pública muestra solo viajes programados; la semilla clasifica los que ya empezaron o terminaron según la hora de Colombia. Volver a ejecutar no duplica registros y puede actualizar el estado de los viajes propios a medida que avanza el reloj.
 
 Las rutas activas que ya existan conservan sus tarifas y duraciones si son compatibles con el horario. Por ejemplo, la semilla anterior deja Pamplona → Cúcuta en $25.000 y 110 minutos, y Bucaramanga → Pamplona en $45.000. Las otras tarifas y duraciones son ilustrativas. El modelo no tiene terminales.
@@ -163,7 +185,7 @@ El proxy de Vite dirige `/api` al backend local. Si cambias su puerto, ajusta `V
 
 1. En Google Cloud (Google Auth Platform → Clientes), crea un ID de cliente OAuth de tipo **Aplicación web**. Añade `http://localhost:5173` a **Orígenes autorizados de JavaScript** (sin ruta). Usa ese mismo origen al abrir el portal. Si la app de Google está en modo de prueba, añade allí las cuentas que probarán el ingreso.
 2. Configura `GOOGLE_CLIENT_ID` en el entorno **del backend** y reinícialo. Por ejemplo, en la terminal desde la que lo inicias: `export GOOGLE_CLIENT_ID='<id-de-cliente-web>.apps.googleusercontent.com'`. El ID de cliente es público; no se necesita un secreto de cliente ni una variable adicional en el frontend.
-3. Abre `http://localhost:5173/ingresar`. El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial con el logo de Google cuando el backend está configurado. Sin `GOOGLE_CLIENT_ID`, el botón de Google se ve deshabilitado con un aviso y el ingreso por correo y contraseña sigue disponible. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
+3. Abre `http://localhost:5173/ingresar` (con ese host exacto: `127.0.0.1` es otro origen y Google lo rechaza). El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial con el logo de Google cuando el backend está configurado. Sin `GOOGLE_CLIENT_ID`, el botón de Google se ve deshabilitado con un aviso y el ingreso por correo y contraseña sigue disponible. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
 
 Si usas el lanzador de demostración, pasa el ID en la terminal al iniciarlo. El lanzador no lee `.env`; envía este ID público únicamente al proceso de la API y sigue usando una base descartable:
 
