@@ -16,6 +16,12 @@ const ruta = {
   distancia_km: "85.50", duracion_estimada_min: 120, tarifa_base: "40000", estado: "ACTIVO",
 };
 const otraRuta = { ...ruta, id_ruta: 5, id_origen: 9, origen: "Pamplona" };
+const manifestTrip = {
+  id_viaje: 284, id_ruta: 4, origen: "Pamplona", destino: "Cúcuta",
+  fecha_hora_salida: "2026-12-15T13:00:00Z", fecha_hora_llegada: "2026-12-15T15:00:00Z",
+  estado: "PROGRAMADO", id_bus: 3, placa_bus: "ABC-123", capacidad_bus: 40,
+  id_conductor: 2, nombre_conductor: "Carlos Martínez", sillas_disponibles: 40,
+};
 const ciudades = [
   { id_ciudad: 31, nombre: "San Gil" },
   { id_ciudad: 8, nombre: "Tunja" },
@@ -343,6 +349,98 @@ it("filtra rutas del admin manualmente sin sustituir la selección ni ofrecer un
   expect(origen).not.toHaveAttribute("role", "combobox");
   expect(destino).not.toHaveAttribute("role", "combobox");
   expect(requests("/api/v1/despacho/ciudades")).toHaveLength(0);
+});
+
+function mockManifestTrip() {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => url === "/api/admin/viajes"
+    ? Promise.resolve(response([manifestTrip])) : base(url, init));
+}
+
+it("abre el manifiesto de ejemplo del viaje seleccionado y vuelve a programación", async () => {
+  mockManifestTrip();
+  renderRoute("/admin/viajes", "ADMINISTRADOR");
+  const link = await screen.findByRole("link", { name: "Ver pasajeros" });
+  expect(link).toHaveAttribute("href", "/admin/viajes/284/pasajeros");
+  fireEvent.click(link);
+  expect(await screen.findByRole("heading", { name: "Manifiesto de pasajeros" })).toBeVisible();
+  expect(screen.getByText("Viaje #284")).toBeVisible();
+  expect(screen.getByText("Pamplona → Cúcuta")).toBeVisible();
+  expect(screen.getByText(/15 de diciembre de 2026/)).toBeVisible();
+  expect(screen.getByText(/ABC-123/)).toBeVisible();
+  expect(screen.getByText(/Carlos Martínez/)).toBeVisible();
+  expect(screen.getByText(/datos ficticios/i)).toBeVisible();
+  const table = screen.getByRole("table", { name: "Pasajeros confirmados de ejemplo" });
+  expect(within(table).getByRole("row", { name: /01 Ana Torres Ramírez \*\*\*\*4821 DEMO-284-0001 VENDIDO/ })).toBeVisible();
+  expect(within(table).getAllByRole("row")).toHaveLength(7);
+  expect(screen.getByRole("progressbar", { name: "Ocupación de ejemplo" })).toHaveValue(70);
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
+  expect(requests("/api/admin/viajes/284/pasajeros")).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("link", { name: "Volver a viajes" }));
+  expect(await screen.findByRole("link", { name: "Ver pasajeros" })).toBeVisible();
+});
+
+it.each([
+  ["CLIENTE", "Acceso restringido"],
+  [undefined, "Bienvenido de nuevo"],
+])("restringe el manifiesto de acceso directo para %s", async (role, heading) => {
+  renderRoute("/admin/viajes/284/pasajeros", role);
+  expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Manifiesto de pasajeros" })).not.toBeInTheDocument();
+  expect(requests("/api/admin/viajes")).toHaveLength(0);
+});
+
+it("busca por nombre o silla y pagina sin cambiar la ocupación", async () => {
+  mockManifestTrip();
+  renderRoute("/admin/viajes/284/pasajeros", "ADMINISTRADOR");
+  const search = await screen.findByRole("searchbox", { name: "Buscar pasajero o silla" });
+  expect(screen.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
+  expect(screen.getByText("Mostrando 7–12 de 28 pasajeros")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Página 5" }));
+  expect(screen.getByText("Mostrando 25–28 de 28 pasajeros")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Página siguiente" })).toBeDisabled();
+
+  fireEvent.change(search, { target: { value: "maria gomez" } });
+  expect(screen.getByText("María Gómez Pineda")).toBeVisible();
+  expect(screen.queryByText("Ana Torres Ramírez")).not.toBeInTheDocument();
+  expect(screen.getByRole("progressbar", { name: "Ocupación de ejemplo" })).toHaveValue(70);
+  fireEvent.change(search, { target: { value: "1" } });
+  expect(screen.getByText("Ana Torres Ramírez")).toBeVisible();
+  expect(screen.queryByText("Pasajero de prueba 10")).not.toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "inexistente" } });
+  expect(screen.getByText("No hay pasajeros que coincidan con la búsqueda.")).toBeVisible();
+  expect(screen.queryByRole("navigation", { name: "Paginación del manifiesto" })).not.toBeInTheDocument();
+});
+
+it("no muestra pasajeros de ejemplo si el viaje no existe", async () => {
+  mockManifestTrip();
+  renderRoute("/admin/viajes/999/pasajeros", "ADMINISTRADOR");
+  const error = await screen.findByRole("alert");
+  expect(error).toHaveTextContent("No se encontró el viaje solicitado.");
+  expect(screen.queryByRole("table", { name: "Pasajeros confirmados de ejemplo" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Volver a viajes" })).toBeVisible();
+});
+
+it("conserva el cambio de estado del viaje desde programación", async () => {
+  const base = fetchMock.getMockImplementation()!;
+  let trip = manifestTrip;
+  fetchMock.mockImplementation((url, init) => {
+    if (url === "/api/admin/viajes/284/estado") {
+      trip = { ...trip, estado: "CANCELADO" };
+      return Promise.resolve(response(trip));
+    }
+    return url === "/api/admin/viajes" ? Promise.resolve(response([trip])) : base(url, init);
+  });
+  renderRoute("/admin/viajes", "ADMINISTRADOR");
+  const status = await screen.findByRole("combobox", { name: "Cambiar estado del viaje 284" });
+  fireEvent.change(status, { target: { value: "CANCELADO" } });
+  expect(await screen.findByText("CANCELADO", { selector: "span" })).toBeVisible();
+  expect(status).toHaveValue("CANCELADO");
+  expect(requests("/api/admin/viajes/284/estado")).toEqual([
+    ["/api/admin/viajes/284/estado", expect.objectContaining({ method: "PATCH", body: '{"estado":"CANCELADO"}' })],
+  ]);
 });
 
 it("no anuncia tipos de servicio en los resultados y conserva el filtro de horario", async () => {
