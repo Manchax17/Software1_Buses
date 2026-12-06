@@ -24,5 +24,24 @@ services:
       timeout: 5s
       retries: 10
 
+  backend:
+    profiles: [api]
+    build:
+      context: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Compose lee el .env de la raíz: las credenciales viven en un solo lugar.
+      DATABASE_HOST: postgres
+      ALEMBIC_DATABASE_URL: ""
+      ENVIRONMENT: local
+      DEBUG: "false"
+      SCHEDULER_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8003:8003"
+
 volumes:
   postgres_data:
