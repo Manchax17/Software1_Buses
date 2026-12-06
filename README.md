@@ -27,7 +27,7 @@ Todos se ejecutan desde `backend/` con el entorno virtual ya creado.
 
 | Script | Para qué sirve | Lee `.env` | Base de datos |
 |---|---|---|---|
-| `python3 scripts/demo_seed.py` | Demostración completa: PostgreSQL descartable, migraciones, 620 viajes de diciembre y API en `127.0.0.1:8003`. | No | Contenedor propio, borrado al salir |
+| `python3 scripts/demo_seed.py` | Demostración completa: PostgreSQL descartable, migraciones, 620 viajes de diciembre, Google opcional y API en `127.0.0.1:8003`. | Solo `GOOGLE_CLIENT_ID` del `.env` de la raíz, si no está en la terminal | Contenedor propio, borrado al salir |
 | `python3 scripts/seed_dev.py` | Semilla anterior: ciudades, rutas, buses, conductores, viajes y cuentas de demostración definidas en el propio script. | Sí | La de `DATABASE_URL` |
 | `python3 scripts/seed_dev.py --diciembre-2026 --confirmar-base <base>` | Agrega 620 viajes ficticios de diciembre de 2026; exige que el nombre termine en `_dev` o `_test`. | Sí | La de `DATABASE_URL` |
 
@@ -41,13 +41,12 @@ Requisitos: Docker con Compose, Python 3.12 o posterior y Node.js 20.x desde 20.
 
 | Querés… | Usá | Dónde seguir |
 |---|---|---|
-| Probar la app ya, con datos ficticios y sin ensuciar tu base | `python3 scripts/demo_seed.py` desde `backend/` | **Demostración rápida** |
-| Probar el ingreso con Google con tu propia configuración | Perfil `api` de Compose + `npm run dev` | **Backend opcional en Docker Compose** y **Frontend** |
-| Controlar cada paso (migraciones, semillas) | PostgreSQL de Compose + `uvicorn` | **PostgreSQL 18** y **Backend** |
+| Probar **Google y los 620 viajes juntos**, sin tocar tu base | `python3 scripts/demo_seed.py` desde `backend/` + `npm run dev` desde `frontend/` | **Demostración rápida con Google y 620 viajes** |
+| Conservar los datos al reiniciar y administrar las migraciones | PostgreSQL de Compose y el backend manual | **PostgreSQL 18** y **Backend** |
 
-No mezcles dos backends en el puerto `8003`. El ingreso con correo y con Google no requiere cargar la semilla de diciembre: alcanza con el esquema migrado.
+No mezcles dos backends en el puerto `8003`.
 
-### Demostración rápida con 620 viajes
+### Demostración rápida con Google y 620 viajes
 
 Con Docker local ejecutándose, prepara una vez el entorno de demostración desde la raíz (las versiones fijadas son compatibles entre sí):
 
@@ -57,15 +56,20 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install -e ".[dev]" "fastapi==0.165.1" "opentelemetry-api==1.45.2"
 ```
 
-Después, desde `backend/`, inicia todo el backend con un solo comando:
+1. Registra el origen `http://localhost:5173` en tu cliente web de Google Cloud como se explica en **Inicio de sesión opcional con Google**. Guarda su ID público en `GOOGLE_CLIENT_ID` en el `.env` de la **raíz del repositorio**. Si la variable ya está exportada en la terminal, prevalece sobre el archivo; si está exportada vacía, desactiva Google. El lanzador no ejecuta el archivo ni expande sus variables. No usa ningún otro valor de ese archivo (ni las URL de base de datos ni el secreto JWT).
+2. Desde `backend/`, levanta la API con los viajes:
 
-```bash
-python3 scripts/demo_seed.py
-```
+   ```bash
+   python3 scripts/demo_seed.py
+   ```
 
-El script usa el socket local `/var/run/docker.sock`, crea un PostgreSQL 18 descartable con puerto aleatorio solo en loopback, aplica Alembic, carga los 620 viajes de diciembre de 2026 y sirve la API en `127.0.0.1:8003`. No usa una base existente ni lee archivos `.env`. Al terminar con Ctrl+C (o SIGTERM), detiene y elimina su contenedor y sus datos; cada ejecución empieza de cero. Requiere acceso al socket local de Docker; no usa un daemon remoto. Para otra API simultánea, usa `python3 scripts/demo_seed.py --port 8004` y configura el proxy del frontend según se indica abajo. En otra terminal inicia Vite como se explica en **Frontend**. Las fechas pasadas no aparecen como viajes programados.
+3. En otra terminal inicia Vite como se explica en **Frontend** y abre <http://localhost:5173/ingresar> (no `127.0.0.1`). Si falta el ID, está vacío, tiene un formato inválido o no se puede leer la configuración, el lanzador indica el motivo sin mostrar valores. La demo sigue disponible con correo y contraseña.
 
-Las instrucciones siguientes son la alternativa manual para una base de desarrollo persistente.
+Los **620 viajes** son salidas ficticias de bus de diciembre de 2026, no cuentas de usuario. No hace falta cargar otra semilla para probarlos. Puedes crear una cuenta para iniciar sesión y buscar fechas de diciembre que aún no hayan pasado: las salidas pasadas no aparecen como viajes programados.
+
+El lanzador requiere acceso al socket local `/var/run/docker.sock`; crea su propio PostgreSQL 18 en loopback, aplica las migraciones y arranca la API en `127.0.0.1:8003`. Es **descartable**: al terminar con Ctrl+C (o SIGTERM), elimina el contenedor y sus datos, incluidas las cuentas creadas durante esa ejecución. No toca tu base existente. Si necesitas otra API simultánea, usa `python3 scripts/demo_seed.py --port 8004` y ajusta el proxy del frontend.
+
+Las instrucciones siguientes son la alternativa manual: una base **persistente** conserva sus datos al reiniciar. No necesitas crear una base terminada en `_dev` ni cambiar las URL del `.env` para usar la demo descartable.
 
 ### PostgreSQL 18
 
@@ -194,17 +198,8 @@ El proxy de Vite dirige `/api` al backend local. Si cambias su puerto, ajusta `V
 ### Inicio de sesión opcional con Google
 
 1. En Google Cloud (Google Auth Platform → Clientes), crea un ID de cliente OAuth de tipo **Aplicación web**. Añade `http://localhost:5173` a **Orígenes autorizados de JavaScript** (sin ruta). Usa ese mismo origen al abrir el portal. Si la app de Google está en modo de prueba, añade allí las cuentas que probarán el ingreso.
-2. Configura `GOOGLE_CLIENT_ID` en el entorno **del backend** y reinícialo. Por ejemplo, en la terminal desde la que lo inicias: `export GOOGLE_CLIENT_ID='<id-de-cliente-web>.apps.googleusercontent.com'`. El ID de cliente es público; no se necesita un secreto de cliente ni una variable adicional en el frontend.
-3. Abre `http://localhost:5173/ingresar` (con ese host exacto: `127.0.0.1` es otro origen y Google lo rechaza). El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial con el logo de Google cuando el backend está configurado. Sin `GOOGLE_CLIENT_ID`, el botón de Google se ve deshabilitado con un aviso y el ingreso por correo y contraseña sigue disponible. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
-
-Si usas el lanzador de demostración, pasa el ID en la terminal al iniciarlo. El lanzador no lee `.env`; envía este ID público únicamente al proceso de la API y sigue usando una base descartable:
-
-```bash
-cd backend
-GOOGLE_CLIENT_ID='<id-de-cliente-web>.apps.googleusercontent.com' python3 scripts/demo_seed.py
-```
-
-Al parar o reiniciar el lanzador se pierden las cuentas creadas en esa ejecución.
+2. Define `GOOGLE_CLIENT_ID` con ese ID público en el `.env` de la raíz y reinicia el backend. Para cargar los 620 viajes a la vez, sigue **Demostración rápida con Google y 620 viajes**. No se necesita un secreto de cliente ni una variable adicional en el frontend.
+3. Abre <http://localhost:5173/ingresar> (con ese host exacto: `127.0.0.1` es otro origen y Google lo rechaza). El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial con el logo de Google cuando el backend está configurado. Sin `GOOGLE_CLIENT_ID`, el botón de Google se ve deshabilitado con un aviso y el ingreso por correo y contraseña sigue disponible. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
 
 Una identidad de Google nueva puede crear una cuenta de cliente que solo ingresa con Google, sin contraseña local. El sistema no vincula cuentas automáticamente por coincidencia de correo ni concede roles administrativos desde Google. El frontend conserva la sesión emitida por la aplicación, no la credencial de Google.
 
@@ -244,7 +239,7 @@ Las pruebas marcadas `integration` levantan su propio PostgreSQL 18 con testcont
 
 | Síntoma | Causa y solución |
 |---|---|
-| `503` con `google_no_configurado` en `/api/usuarios/google/desafio` | El backend no recibió `GOOGLE_CLIENT_ID`. Con el lanzador, pasalo al iniciar; con Compose o `uvicorn`, cargalo desde el `.env` de la raíz. |
+| `503` con `google_no_configurado` en `/api/usuarios/google/desafio` | El backend no recibió `GOOGLE_CLIENT_ID`. Revisa el `.env` de la raíz y reinicia. En la demo, lee el aviso de la terminal y verifica que no haya una variable exportada vacía o inválida que prevalezca sobre el archivo. |
 | El botón de Google aparece deshabilitado | Mismo caso anterior. El ingreso por correo y contraseña sigue disponible. |
 | `401 Credenciales inválidas` al ingresar | Correo o contraseña incorrectos, o cuenta inexistente. Una cuenta inactiva responde `403`. |
 | `423` al ingresar | Cinco intentos fallidos seguidos bloquean la cuenta 15 minutos. El bloqueo vive en memoria del proceso. |
