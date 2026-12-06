@@ -42,10 +42,12 @@ async def test_rutas_fuera_del_diagrama_no_existen(method, path, http):
          "usuarios"),
     ],
 )
-async def test_contratos_legados_pendientes(method, path, body, module, http):
-    response = await http.request(method, path, json=body)
-    assert response.status_code == 501
-    assert response.json() == {"code": "pendiente", "detail": f"Funcionalidad pendiente: {module}."}
+async def test_ingreso_sin_credenciales_no_consulta_la_sesion(method, path, body, module, http):
+    response = await http.request(method, path, json={})
+    assert response.status_code == 422
+    assert [(error["loc"], error["type"]) for error in response.json()["detail"]] == [
+        (["body", field], "missing") for field in body
+    ]
 
 
 def test_openapi_solo_expone_contratos_del_diagrama():

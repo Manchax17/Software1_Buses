@@ -34,7 +34,9 @@ async def registro(
     data: UsuarioCreate, session: AsyncSession = Depends(get_session)
 ) -> UsuarioOut:
     user = await service.register_user(session, data)
-    return UsuarioOut.model_validate(user)
+    response = UsuarioOut.model_validate(user)
+    await session.commit()
+    return response
 
 
 @legacy_router.post(
