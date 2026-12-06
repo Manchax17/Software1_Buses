@@ -12,4 +12,6 @@ Las imágenes de `Mockups/` **no se reutilizan como fondos ni como capturas**. L
 
 Las adaptaciones de las fotografías se distribuyen bajo la misma licencia de la obra original. Las obras originales conservan los derechos de sus autores. Esta atribución debe mantenerse si se reutilizan los archivos.
 
+`google-g.png` es el [logotipo oficial de Google](https://developers.google.com/static/identity/images/g-logo.png), sin modificaciones, usado según las [directrices del botón Iniciar sesión con Google](https://developers.google.com/identity/branding-guidelines).
+
 El resto de los activos visuales (marca, logotipo, favicon, ilustración del bus, iconos) son originales de esta implementación y no provienen de los mockups.

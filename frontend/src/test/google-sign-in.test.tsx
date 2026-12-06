@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -103,6 +103,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function activeGoogleButton() {
+  return waitFor(() => {
+    const button = screen.getByRole("button", { name: "Iniciar sesión con Google" });
+    expect(button).toBeEnabled();
+    return button;
+  });
+}
+
 it("carga el botón oficial solo después del desafío y usa la sesión de la aplicación", async () => {
   let resolveChallenge!: (value: Response) => void;
   const pending = new Promise<Response>((resolve) => { resolveChallenge = resolve; });
@@ -113,15 +121,22 @@ it("carga el botón oficial solo después del desafío y usa la sesión de la ap
     method: "GET", credentials: "same-origin", mode: "same-origin", cache: "no-store",
   }));
   expect(gisScript()).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Iniciar sesión con Google" })).not.toBeInTheDocument();
+  const placeholder = screen.getByRole("button", { name: "Iniciar sesión con Google" });
+  expect(placeholder).toBeVisible();
+  expect(placeholder).toBeDisabled();
+  expect(placeholder.querySelector("img")).toHaveAttribute("src", "/images/google-g.png");
   expectNoSession();
   resolveChallenge(response(challenge));
 
   const gis = await loadGisStub();
-  const googleButton = await screen.findByRole("button", { name: "Iniciar sesión con Google" });
+  const googleButton = await activeGoogleButton();
   expect(gis.initialize).toHaveBeenCalledExactlyOnceWith({ ...challenge, callback: expect.any(Function) });
-  expect(gis.renderButton).toHaveBeenCalledExactlyOnceWith(googleButton.parentElement, expect.objectContaining({ type: "standard" }));
+  expect(gis.renderButton).toHaveBeenCalledExactlyOnceWith(googleButton.parentElement, {
+    type: "standard", locale: "es", logo_alignment: "left", text: "signin_with",
+  });
   expect(gis.prompt).not.toHaveBeenCalled();
+  expect(googleButton).toBeEnabled();
+  expect(placeholder).not.toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
   fireEvent.click(googleButton);
 
@@ -142,7 +157,7 @@ it.each(["//otro.example/", "/\\otro.example/", "https://otro.example/", { pathn
   async (from) => {
     renderLogin(from);
     await loadGisStub();
-    fireEvent.click(await screen.findByRole("button", { name: "Iniciar sesión con Google" }));
+    fireEvent.click(await activeGoogleButton());
     expect(await screen.findByRole("heading", { name: "/ · Ana Prueba" })).toBeVisible();
     expect(localStorage.getItem("transporte_token")).toBe(session.access_token);
   },
@@ -151,10 +166,14 @@ it.each(["//otro.example/", "/\\otro.example/", "https://otro.example/", { pathn
 it("mantiene el ingreso por correo y contraseña cuando Google está desactivado (503)", async () => {
   fetchMock.mockResolvedValueOnce(response({ detail: "No configurado" }, 503));
   renderLogin("/mis-tiquetes?pagina=2");
-  await act(async () => { await Promise.resolve(); });
+  expect(await screen.findByRole("status")).toHaveTextContent("Google no está configurado en este entorno. Puedes ingresar con tu correo y contraseña.");
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(challengePath, expect.objectContaining({ method: "GET" }));
   expect(gisScript()).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Iniciar sesión con Google" })).not.toBeInTheDocument();
+  const googleButton = screen.getByRole("button", { name: "Iniciar sesión con Google" });
+  expect(googleButton).toBeVisible();
+  expect(googleButton).toBeDisabled();
+  fireEvent.click(googleButton);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expectNoSession();
 
@@ -193,7 +212,7 @@ it("mantiene disponible el formulario local si no se carga el script de Google",
   fireEvent.error(gisScript()!);
   expect(await screen.findByRole("alert")).toHaveTextContent(unavailable);
   expect(gisScript()).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Iniciar sesión con Google" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Iniciar sesión con Google" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Ingresar" })).toBeEnabled();
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expectNoSession();
@@ -209,7 +228,7 @@ it("conserva el formulario y obtiene otro nonce tras el rechazo de Google", asyn
   fireEvent.change(correo, { target: { value: usuario.correo } });
   fireEvent.change(password, { target: { value: "Formulario123" } });
   const { initialize } = await loadGisStub();
-  fireEvent.click(await screen.findByRole("button", { name: "Iniciar sesión con Google" }));
+  fireEvent.click(await activeGoogleButton());
   expect(await screen.findByRole("alert")).toHaveTextContent(rejected);
   expect(screen.getByRole("alert")).not.toHaveTextContent(credential);
   expect(correo).toHaveValue(usuario.correo);
@@ -221,7 +240,7 @@ it("conserva el formulario y obtiene otro nonce tras el rechazo de Google", asyn
   const freshChallenge = { ...challenge, nonce: "otro-nonce-de-prueba" };
   fetchMock.mockResolvedValueOnce(response(freshChallenge));
   fireEvent.click(screen.getByRole("button", { name: "Reintentar con Google" }));
-  expect(await screen.findByRole("button", { name: "Iniciar sesión con Google" })).toBeVisible();
+  expect(await activeGoogleButton()).toBeVisible();
   expect(initialize).toHaveBeenLastCalledWith({ ...freshChallenge, callback: expect.any(Function) });
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([challengePath, googleLoginPath, challengePath]);

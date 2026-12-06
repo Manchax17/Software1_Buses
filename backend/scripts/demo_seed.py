@@ -86,8 +86,13 @@ def main():
                 subprocess.run(command, cwd=work, env=env, check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             step = "running the API"
+            api_env = env.copy()
+            # Forward only the optional public OAuth client ID, and only to the API.
+            google_client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+            if google_client_id:
+                api_env["GOOGLE_CLIENT_ID"] = google_client_id
             print(f"December demo seed loaded. Starting API at http://127.0.0.1:{args.port}.", flush=True)
-            subprocess.run(commands[2], cwd=work, env=env, check=True)
+            subprocess.run(commands[2], cwd=work, env=api_env, check=True)
     except (OSError, subprocess.SubprocessError, RuntimeError) as error:
         print(f"Demo failed while {step}: {type(error).__name__}", file=sys.stderr)
         status = 1

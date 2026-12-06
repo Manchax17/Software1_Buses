@@ -10,7 +10,9 @@ type GoogleIdentity = {
   initialize: (options: GoogleChallenge & {
     callback: (result: { credential?: string }) => void;
   }) => void;
-  renderButton: (container: HTMLElement, options: { type: "standard"; locale: "es" }) => void;
+  renderButton: (container: HTMLElement, options: {
+    type: "standard"; locale: "es"; logo_alignment: "left"; text: "signin_with";
+  }) => void;
 };
 
 function googleIdentity() {
@@ -51,7 +53,7 @@ function loadGoogleIdentity(): Promise<GoogleIdentity> {
   return loadingScript;
 }
 
-type Status = "hidden" | "ready" | "pending" | "unavailable" | "rejected";
+type Status = "hidden" | "not-configured" | "ready" | "pending" | "unavailable" | "rejected";
 
 export function GoogleSignIn({ onSuccess }: { onSuccess: (data: TokenResponse) => void }) {
   const button = useRef<HTMLDivElement>(null);
@@ -87,11 +89,17 @@ export function GoogleSignIn({ onSuccess }: { onSuccess: (data: TokenResponse) =
       if (signal.aborted) return;
       try {
         const challenge = await api.googleChallenge(signal);
-        if (signal.aborted || !challenge) return;
+        if (signal.aborted) return;
+        if (!challenge) {
+          setStatus("not-configured");
+          return;
+        }
         const google = await loadGoogleIdentity();
         if (signal.aborted) return;
         google.initialize({ client_id: challenge.client_id, nonce: challenge.nonce, callback: exchange });
-        google.renderButton(target, { type: "standard", locale: "es" });
+        google.renderButton(target, {
+          type: "standard", locale: "es", logo_alignment: "left", text: "signin_with",
+        });
         setStatus("ready");
       } catch {
         if (!signal.aborted) setStatus("unavailable");
@@ -106,8 +114,21 @@ export function GoogleSignIn({ onSuccess }: { onSuccess: (data: TokenResponse) =
   }, [attempt, onSuccess]);
 
   return (
-    <div className={status === "hidden" ? undefined : "mt-5 text-center text-sm text-slate-600"}>
+    <div className="mt-5 flex flex-col items-center gap-2 text-center text-sm text-slate-600">
       <div ref={button} hidden={status !== "hidden" && status !== "ready"} />
+      {status !== "ready" && (
+        <button
+          type="button"
+          disabled
+          className="inline-flex min-h-10 max-w-full cursor-not-allowed items-center justify-center gap-2.5 rounded border border-[#747775] bg-white px-3 py-2 text-sm font-medium text-[#1f1f1f]"
+        >
+          <img src="/images/google-g.png" alt="" width={18} height={18} className="size-[18px] shrink-0 object-contain" />
+          Iniciar sesión con Google
+        </button>
+      )}
+      {status === "not-configured" && (
+        <p role="status">Google no está configurado en este entorno. Puedes ingresar con tu correo y contraseña.</p>
+      )}
       {status === "pending" && <p role="status">Ingresando con Google…</p>}
       {status === "unavailable" && (
         <p role="alert">El inicio de sesión con Google no está disponible. Puedes ingresar con tu correo y contraseña.</p>
