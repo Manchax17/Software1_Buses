@@ -136,13 +136,23 @@ npm run dev
 
 El proxy de Vite dirige `/api` al backend local. Si cambias su puerto, ajusta `VITE_PROXY_TARGET` y, si corresponde, `VITE_API_DOCS_URL`; usa `VITE_API_URL=/api` para seguir pasando por el proxy.
 
+### Inicio de sesión opcional con Google
+
+1. En Google Cloud (Google Auth Platform → Clientes), crea un ID de cliente OAuth de tipo **Aplicación web**. Añade `http://localhost:5173` a **Orígenes autorizados de JavaScript** (sin ruta). Usa ese mismo origen al abrir el portal. Si la app de Google está en modo de prueba, añade allí las cuentas que probarán el ingreso.
+2. Configura `GOOGLE_CLIENT_ID` en el entorno **del backend** y reinícialo. Por ejemplo, en la terminal desde la que lo inicias: `export GOOGLE_CLIENT_ID='<id-de-cliente-web>.apps.googleusercontent.com'`. El ID de cliente es público; no se necesita un secreto de cliente ni una variable adicional en el frontend.
+3. Abre `/ingresar`. El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial de Google solo si el backend está configurado. Sin `GOOGLE_CLIENT_ID`, permanece disponible el ingreso por correo y contraseña. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
+
+Una identidad de Google nueva puede crear una cuenta de cliente que solo ingresa con Google, sin contraseña local. El sistema no vincula cuentas automáticamente por coincidencia de correo ni concede roles administrativos desde Google. El frontend conserva la sesión emitida por la aplicación, no la credencial de Google.
+
+Las pruebas de frontend simulan Google Identity Services y las respuestas de la API; no comprueban el origen autorizado, la cookie real del desafío ni un inicio de sesión con una cuenta real. Esa comprobación requiere un cliente web autorizado y una prueba manual con el backend integrado.
+
 ## API: contratos disponibles y lógica pendiente
 
-Con el prefijo predeterminado `/api`, `GET /salud` comprueba la conexión a PostgreSQL. `GET /usuarios/yo` consulta el usuario autenticado a través de la dependencia de acceso; esto no significa que el login o el ciclo de sesión estén completos. Para el resto de operaciones, Swagger describe el contrato esperado, no un resultado ya implementado:
+Con el prefijo predeterminado `/api`, `GET /salud` comprueba la conexión a PostgreSQL. `POST /usuarios/ingresar` inicia sesión con correo y contraseña, y `GET /usuarios/yo` consulta el usuario autenticado. El acceso opcional con Google usa el desafío y el ingreso descritos arriba. Para las operaciones pendientes, Swagger describe el contrato esperado, no un resultado ya implementado:
 
 | Dominio | Ejemplos de rutas de negocio pendientes, relativas a `/api` |
 |---|---|
-| Usuarios | `POST /usuarios/registro`, `/usuarios/ingresar`, `/usuarios/recuperar` y `/usuarios/restablecer`. |
+| Usuarios | `POST /usuarios/recuperar` y `/usuarios/restablecer`. |
 | Despacho | `GET /ciudades`, `/rutas`, `/buses`, `/conductores`, `/viajes` y `/viajes/{viaje_id}`. También están pendientes el catálogo y la programación administrativa, incluido `PATCH /admin/viajes/{viaje_id}/estado`. |
 | Ventas | `POST /compras`; `GET /compras/{compra_id}` y `/mis-tiquetes`. |
 | Pagos | `POST /pagos/simulado` y `GET /pagos/{compra_id}`. La primera ruta es un contrato de simulación pendiente, no una pasarela que procese pagos. |

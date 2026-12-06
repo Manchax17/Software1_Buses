@@ -6,6 +6,7 @@ import type {
   Conductor,
   Cotizacion,
   EstadoViaje,
+  GoogleChallenge,
   MetodoPago,
   Pago,
   Ruta,
@@ -110,6 +111,17 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return data as T;
 }
 
+// The challenge cookie and credential exchange must stay on the frontend's origin.
+function requestGoogle(path: "desafio" | "ingresar", options: RequestInit) {
+  return fetch(`/api/usuarios/google/${path}`, {
+    ...options,
+    cache: "no-store",
+    credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
+  });
+}
+
 function queryString(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -147,6 +159,31 @@ export const api = {
       method: "POST",
       body: { correo, password },
     }),
+  googleChallenge: async (signal: AbortSignal): Promise<GoogleChallenge | null> => {
+    const response = await requestGoogle("desafio", { method: "GET", signal });
+    if (response.status === 503) return null;
+    if (!response.ok) throw new ApiError(response.status, "No se pudo obtener el desafío de Google");
+    const challenge: GoogleChallenge = await response.json();
+    if (typeof challenge?.client_id !== "string" || !challenge.client_id.trim() ||
+        typeof challenge.nonce !== "string" || !challenge.nonce.trim()) {
+      throw new ApiError(502, "Desafío de Google no válido");
+    }
+    return challenge;
+  },
+  googleLogin: async (credential: string, signal: AbortSignal): Promise<TokenResponse> => {
+    const response = await requestGoogle("ingresar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential }),
+      signal,
+    });
+    if (!response.ok) throw new ApiError(response.status, "No fue posible iniciar sesión con Google");
+    const session: TokenResponse = await response.json();
+    if (typeof session?.access_token !== "string" || !session.access_token || !session.usuario) {
+      throw new ApiError(502, "Sesión de Google no válida");
+    }
+    return session;
+  },
   register: (data: {
     nombre: string;
     correo: string;
