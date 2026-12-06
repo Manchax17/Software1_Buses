@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "cambiar-este-secreto-solo-para-desarrollo-local"
     jwt_algorithm: str = "HS256"
     jwt_expiration_minutes: int = 30
+    google_client_id: str = ""
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 

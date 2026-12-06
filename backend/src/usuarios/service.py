@@ -4,20 +4,22 @@ Responsable: Juan Sebastián.
 """
 
 import hashlib
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from compartido import security
+from compartido.enums import RolUsuario
 from compartido.exceptions import (
     AuthenticationError,
     ConflictError,
     DomainError,
 )
 from compartido.exceptions import PermissionError as ForbiddenError
-from usuarios import repository
+from usuarios import google_identity, repository
 from usuarios.models import TokenRecuperacion, Usuario
 from usuarios.schemas import RecuperarRequest, RestablecerRequest, UsuarioCreate
 
@@ -31,11 +33,6 @@ class AccountLockedError(DomainError):
 
     status_code = 423
     code = "cuenta_bloqueada"
-
-
-class GoogleUnavailableError(DomainError):
-    status_code = 502
-    code = "google_no_disponible"
 
 
 # correo -> (intentos fallidos consecutivos, bloqueado_hasta)
@@ -84,7 +81,10 @@ async def authenticate(
         )
 
     user = await repository.get_user_by_email(session, correo)
-    if user is None or not security.verify_password(password, user.password_hash):
+    if (
+        user is None or user.password_hash is None
+        or not security.verify_password(password, user.password_hash)
+    ):
         intentos += 1
         if intentos >= MAX_FAILED_ATTEMPTS:
             _failed_attempts[correo] = (0, _now() + timedelta(minutes=LOCK_MINUTES))
@@ -100,60 +100,64 @@ async def authenticate(
     return token, user
 
 
-# ------------------------------------------------------------ Google (extra)
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
-
-
+# ------------------------------------------------------------------ Google
 async def authenticate_google(
-    session: AsyncSession, id_token: str
+    session: AsyncSession, claims: dict[str, Any]
 ) -> tuple[str, Usuario]:
-    """Login/registro con Google. Requiere endpoint nuevo aprobado por Diego."""
-    if not GOOGLE_CLIENT_ID:
-        raise GoogleUnavailableError("Google no está configurado.")
-    import httpx  # import local: el módulo arranca aunque httpx no esté instalado
-
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.get(
-                "https://oauth2.googleapis.com/tokeninfo", params={"id_token": id_token}
-            )
-    except httpx.HTTPError:
-        raise GoogleUnavailableError("No se pudo contactar a Google.")
-    if r.status_code != 200:
-        raise AuthenticationError("Token de Google inválido.")
-    info = r.json()
-    if (
-        info.get("aud") != GOOGLE_CLIENT_ID
-        or str(info.get("email_verified")).lower() != "true"
-    ):
-        raise AuthenticationError("Token de Google no válido.")
-
-    correo = _normalize(info["email"])
-    user = await repository.get_user_by_email(session, correo)
+    """Inicia sesión con claims ya verificados, sin enlazar cuentas por correo."""
+    sub = claims["sub"]
+    user = await repository.get_user_by_google_sub(session, sub)
     if user is None:
+        user = await _provision_google_user(session, sub, claims)
+    if not _is_active(user):
+        raise ForbiddenError("La cuenta está inactiva.")
+    return security.create_access_token(str(user.id_usuario)), user
+
+
+async def _provision_google_user(
+    session: AsyncSession, sub: str, claims: dict[str, Any]
+) -> Usuario:
+    correo = _normalize(google_identity.authoritative_email(claims))
+    if await repository.get_user_by_email(session, correo):
+        # El alta pudo confirmarse entre la primera lectura de sub y esta.
+        winner = await repository.get_user_by_google_sub(session, sub)
+        if winner is not None:
+            return winner
+        raise ConflictError("El correo ya está registrado.")
+    name = claims.get("name")
+    nombre = name.replace("\x00", "").strip() if isinstance(name, str) else ""
+    try:
         user = await repository.add_user(
             session,
             Usuario(
-                nombre=info.get("name") or correo.split("@")[0],
+                nombre=(nombre or correo.rsplit("@", 1)[0])[:120],
                 correo=correo,
-                password_hash=security.hash_password(secrets.token_urlsafe(32)),
+                google_sub=sub,
+                rol=RolUsuario.CLIENTE,
             ),
         )
-    if not _is_active(user):
-        raise ForbiddenError("La cuenta está inactiva.")
-    token = security.create_access_token(str(user.id_usuario))
-    return token, user
+        await session.commit()
+        return user
+    except IntegrityError:
+        await session.rollback()
+        # Dos peticiones pueden no haber visto aún el alta que ganó el INSERT.
+        winner = await repository.get_user_by_google_sub(session, sub)
+        if winner is not None:
+            return winner
+        if await repository.get_user_by_email(session, correo):
+            raise ConflictError("El correo ya está registrado.") from None
+        raise
 
 
 # ------------------------------------------------------------ recuperación
 async def request_password_recovery(
     session: AsyncSession, data: RecuperarRequest
 ) -> str | None:
-    """Devuelve el token en claro solo si el usuario existe; si no, None.
+    """Devuelve un token solo para cuentas activas con contraseña local.
 
     El router debe responder igual en ambos casos (respuesta indistinguible)."""
     user = await repository.get_user_by_email(session, data.correo)
-    if user is None or not _is_active(user):
+    if user is None or user.password_hash is None or not _is_active(user):
         return None
 
     now = _now()
@@ -178,7 +182,7 @@ async def reset_password(session: AsyncSession, data: RestablecerRequest) -> Non
         raise DomainError("Token inválido o expirado.")
 
     user = await repository.get_user_by_id(session, token.id_usuario)
-    if user is None:
+    if user is None or user.password_hash is None:
         raise DomainError("Token inválido o expirado.")
 
     user.password_hash = security.hash_password(data.password)

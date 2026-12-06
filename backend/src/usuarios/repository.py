@@ -11,12 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from usuarios.models import TokenRecuperacion, Usuario
 
+
 async def get_user_by_email(session: AsyncSession, correo: str) -> Usuario | None:
     """Busca por correo normalizado (sin espacios y en minúsculas)."""
     normalizado = correo.strip().lower()
     result = await session.execute(
         select(Usuario).where(func.lower(Usuario.correo) == normalizado)
     )
+    return result.scalar_one_or_none()
+
+
+async def get_user_by_google_sub(session: AsyncSession, sub: str) -> Usuario | None:
+    result = await session.execute(select(Usuario).where(Usuario.google_sub == sub))
     return result.scalar_one_or_none()
 
 

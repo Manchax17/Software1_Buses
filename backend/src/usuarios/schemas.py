@@ -18,6 +18,15 @@ class UsuarioLogin(BaseModel):
     password: str = Field(min_length=1, max_length=72)
 
 
+class GoogleChallengeResponse(BaseModel):
+    client_id: str
+    nonce: str
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
+
+
 class UsuarioOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
