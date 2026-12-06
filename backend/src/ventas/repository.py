@@ -142,15 +142,17 @@ async def get_reserva_por_silla(
 async def get_viaje(session: AsyncSession, viaje_id: int, *, bloquear=False) -> Viaje | None:
     query = select(Viaje).where(Viaje.id_viaje == viaje_id).options(selectinload(Viaje.ruta))
     if bloquear:
-        query = query.with_for_update()
+        # PostgreSQL: FOR NO KEY UPDATE mantiene la exclusión entre compras
+        # sin bloquear el KEY SHARE que usa la FK al emitir un tiquete.
+        query = query.with_for_update(key_share=True)
     return await session.scalar(query.execution_options(populate_existing=True))
 
 
 async def bloquear_sillas(session: AsyncSession, bus_id: int, ids: list[int]) -> list[SillaBus]:
-    # Orden estable para solicitudes con varias sillas en distinto orden.
+    # Mismo modo que para Viaje y orden estable entre compras de varias sillas.
     return list(await session.scalars(
         select(SillaBus).where(SillaBus.id_bus == bus_id, SillaBus.id_silla.in_(ids))
-        .order_by(SillaBus.id_silla).with_for_update()
+        .order_by(SillaBus.id_silla).with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     ))
 
