@@ -11,6 +11,11 @@ const AdminResourcesPage = lazy(() =>
     default: module.AdminResourcesPage,
   })),
 );
+const AdminTripManifestPage = lazy(() =>
+  import("./pages/AdminTripManifestPage").then((module) => ({
+    default: module.AdminTripManifestPage,
+  })),
+);
 const AdminTripsPage = lazy(() =>
   import("./pages/AdminTripsPage").then((module) => ({
     default: module.AdminTripsPage,
@@ -104,6 +109,10 @@ export function App() {
               element={<Navigate to="/admin/recursos" replace />}
             />
             <Route path="admin/viajes" element={<AdminTripsPage />} />
+            <Route
+              path="admin/viajes/:viajeId/pasajeros"
+              element={<AdminTripManifestPage />}
+            />
           </Route>
         </Route>
       </Routes>

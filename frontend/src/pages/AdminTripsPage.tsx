@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { Link } from "react-router-dom";
 import { z } from "zod";
 
 import { ErrorState, LoadingState, PendingNotice } from "../components/Feedback";
@@ -490,27 +491,35 @@ export function AdminTripsPage() {
                     <StatusBadge estado={viaje.estado} />
                   </td>
                   <td className="table-cell">
-                    <label className="sr-only" htmlFor={`estado-${viaje.id_viaje}`}>
-                      Cambiar estado del viaje {viaje.id_viaje}
-                    </label>
-                    <select
-                      id={`estado-${viaje.id_viaje}`}
-                      className="rounded-md border border-line bg-white px-2 py-1.5 text-xs font-semibold text-navy-900"
-                      value={viaje.estado}
-                      disabled={statusMutation.isPending}
-                      onChange={(event) =>
-                        statusMutation.mutate({
-                          id: viaje.id_viaje,
-                          estado: event.target.value as EstadoViaje,
-                        })
-                      }
-                    >
-                      {ESTADOS.map((estado) => (
-                        <option key={estado} value={estado}>
-                          {estado.replaceAll("_", " ")}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="sr-only" htmlFor={`estado-${viaje.id_viaje}`}>
+                        Cambiar estado del viaje {viaje.id_viaje}
+                      </label>
+                      <select
+                        id={`estado-${viaje.id_viaje}`}
+                        className="rounded-md border border-line bg-white px-2 py-1.5 text-xs font-semibold text-navy-900"
+                        value={viaje.estado}
+                        disabled={statusMutation.isPending}
+                        onChange={(event) =>
+                          statusMutation.mutate({
+                            id: viaje.id_viaje,
+                            estado: event.target.value as EstadoViaje,
+                          })
+                        }
+                      >
+                        {ESTADOS.map((estado) => (
+                          <option key={estado} value={estado}>
+                            {estado.replaceAll("_", " ")}
+                          </option>
+                        ))}
+                      </select>
+                      <Link
+                        to={`/admin/viajes/${viaje.id_viaje}/pasajeros`}
+                        className="btn-secondary whitespace-nowrap px-2 py-1.5 text-xs"
+                      >
+                        Ver pasajeros
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}
