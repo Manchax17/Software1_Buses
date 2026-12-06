@@ -1,7 +1,9 @@
 """Run the December demo against a disposable local PostgreSQL container."""
 import argparse
+import json
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import subprocess
@@ -11,6 +13,66 @@ import time
 
 BACKEND = Path(__file__).resolve().parents[1]
 DATABASE = "transporte_demo_test"
+GOOGLE_CLIENT_ID = re.compile(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com")
+
+# Run with the backend interpreter, without loading backend settings or expanding variables.
+# The only file-derived data returned over the private pipe is the selected assignment.
+READ_GOOGLE_CLIENT_ID = """
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        from dotenv.parser import parse_stream
+
+        value = None
+        for binding in parse_stream(stream):
+            if binding.error:
+                sys.exit(4)
+            if binding.key == "GOOGLE_CLIENT_ID":
+                value = binding.value or ""
+except FileNotFoundError:
+    sys.exit(2)
+except (OSError, UnicodeError):
+    sys.exit(3)
+
+print(json.dumps(value))
+"""
+
+
+def google_configuration(python, work, base_env):
+    source = "the shell"
+    if "GOOGLE_CLIENT_ID" in os.environ:
+        value = os.environ["GOOGLE_CLIENT_ID"]
+    else:
+        source = "the project-root .env"
+        tool_error = "Could not run the .env parser in backend/.venv."
+        try:
+            result = subprocess.run(
+                [str(python), "-I", "-B", "-c", READ_GOOGLE_CLIENT_ID, str(BACKEND.parent / ".env")],
+                cwd=work, env=base_env, capture_output=True, encoding="ascii", timeout=5,
+            )
+            if result.returncode:
+                warnings = {
+                    2: "GOOGLE_CLIENT_ID is not set and the project-root .env is missing.",
+                    3: "Could not read the project-root .env.",
+                    4: "Could not parse the project-root .env.",
+                }
+                return None, warnings.get(result.returncode, tool_error)
+            value = json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None, tool_error
+        if value is None:
+            return None, f"GOOGLE_CLIENT_ID is not set in {source}."
+        if not isinstance(value, str):
+            return None, tool_error
+
+    value = value.strip()
+    if not value:
+        return None, f"GOOGLE_CLIENT_ID is empty in {source}."
+    if not GOOGLE_CLIENT_ID.fullmatch(value):
+        return None, f"GOOGLE_CLIENT_ID has an invalid format in {source}."
+    return value, None
 
 
 def port_number(value):
@@ -28,7 +90,11 @@ def terminated(signum, frame):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Optional Google sign-in: uses GOOGLE_CLIENT_ID from the shell first, otherwise "
+               "from the project-root .env. An empty shell value disables Google sign-in.",
+    )
     parser.add_argument("--port", type=port_number, default=8003, help="local API port (default: 8003)")
     args = parser.parse_args()
     python = BACKEND / ".venv/bin/python"
@@ -38,8 +104,8 @@ def main():
 
     name = "transporte-demo-" + secrets.token_hex(12)
     password = secrets.token_hex(24)
-    env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "SYSTEMROOT") if key in os.environ}
-    env.update(POSTGRES_USER="demo", POSTGRES_PASSWORD=password, POSTGRES_DB=DATABASE)
+    base_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "SYSTEMROOT") if key in os.environ}
+    env = dict(base_env, POSTGRES_USER="demo", POSTGRES_PASSWORD=password, POSTGRES_DB=DATABASE)
     docker = ["docker", "--host", "unix:///var/run/docker.sock"]
     started = False
     status = 0
@@ -87,9 +153,12 @@ def main():
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             step = "running the API"
             api_env = env.copy()
-            # Forward only the optional public OAuth client ID, and only to the API.
-            google_client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
-            if google_client_id:
+            # Forward only the validated public OAuth client ID, and only to the API.
+            google_client_id, warning = google_configuration(python, work, base_env)
+            if warning:
+                print(f"Warning: {warning} Google sign-in is disabled; email/password sign-in is still available.",
+                      file=sys.stderr)
+            else:
                 api_env["GOOGLE_CLIENT_ID"] = google_client_id
             print(f"December demo seed loaded. Starting API at http://127.0.0.1:{args.port}.", flush=True)
             subprocess.run(commands[2], cwd=work, env=api_env, check=True)
