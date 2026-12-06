@@ -139,15 +139,25 @@ alembic upgrade head
 python scripts/seed_dev.py --diciembre-2026 --confirmar-base transporte_dev
 ```
 
-El guard es estricto: con una base llamada `transporte_db` el comando responde `se requiere PostgreSQL local de desarrollo/pruebas y confirmar su nombre (_dev o _test)`. No es un fallo: es la protección que impide cargar datos ficticios en una base que no está marcada como descartable. Si tu `.env` usa `transporte_db` y querés esta semilla, creá una base aparte y apuntá ahí:
+El guard es estricto: con una base llamada `transporte_db` el comando responde `se requiere PostgreSQL local de desarrollo/pruebas y confirmar su nombre (_dev o _test)`. No es un fallo: es la protección que impide cargar datos ficticios en una base que no está marcada como descartable. Si tu `.env` usa `transporte_db` y querés esta semilla, creá una base aparte y apuntá ahí.
+
+Esta orden corre `createdb` dentro del contenedor, donde `POSTGRES_USER` sí existe (en tu shell no está definido, y por eso `-U "$POSTGRES_USER"` falla con `role "root" does not exist`):
 
 ```bash
-# nombre nuevo, sin tocar la base existente
-docker compose exec postgres createdb -U "$POSTGRES_USER" transporte_dev
-# en el .env: DATABASE_URL y ALEMBIC_DATABASE_URL con /transporte_dev
-cd backend && alembic upgrade head
-python scripts/seed_dev.py --diciembre-2026 --confirmar-base transporte_dev
+docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" transporte_dev'
 ```
+
+Después cambiá `DATABASE_URL` y `ALEMBIC_DATABASE_URL` en el `.env` de la raíz para que terminen en `/transporte_dev`, reiniciá el backend y cargá la semilla desde `backend/`:
+
+```bash
+docker compose up -d backend
+cd backend
+alembic upgrade head
+python scripts/seed_dev.py --diciembre-2026 --confirmar-base transporte_dev
+cd ..
+```
+
+Ninguno de esos pasos es necesario para probar el ingreso.
 
 El ingreso con correo o con Google **no necesita** esta semilla: solo requiere el esquema migrado y, si querés una cuenta de prueba, `python scripts/seed_dev.py` sin opciones.
 
