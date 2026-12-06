@@ -15,8 +15,10 @@ from time import monotonic, sleep
 import psycopg
 import pytest
 from psycopg import sql
+from sqlalchemy import CheckConstraint
 
 from helpers import BACKEND_DIR, PostgresContainer, run_alembic
+from usuarios.models import Usuario
 
 TABLAS = 17
 
@@ -308,12 +310,25 @@ def test_0004_conserva_cuentas_locales_y_protege_la_identidad_google(postgres_ur
         run_alembic(async_url, "upgrade head")
         assert _snapshot(conn)[0] == [(REVISION_0004,)]
         assert conn.execute("SELECT * FROM usuario").fetchone() == (*local, None)
+        # 0004 y el modelo aplican el convenio ck_<tabla>_<nombre> al mismo
+        # nombre ya prefijado. Conservamos el nombre físico histórico: cambiar
+        # solo 0004 dejaría divergentes las bases ya migradas y su downgrade.
+        nombre = "ck_usuario_ck_usuario_metodo_autenticacion"
+        assert nombre in {
+            restriccion.name for restriccion in Usuario.__table__.constraints
+            if isinstance(restriccion, CheckConstraint)
+        }
+        assert conn.execute(
+            "SELECT convalidated FROM pg_constraint "
+            "WHERE conrelid = 'public.usuario'::regclass AND contype = 'c' AND conname = %s",
+            (nombre,),
+        ).fetchone() == (True,)
         insert = "INSERT INTO usuario (nombre, correo, password_hash, google_sub) VALUES ('Google', %s, %s, %s)"
         conn.execute(insert, ("google@example.com", None, "google-id"))
         for password_hash, subject in ((None, None), ("hash", "otro-google-id"), (None, "")):
             with pytest.raises(psycopg.errors.CheckViolation) as error:
                 conn.execute(insert, ("otro@example.com", password_hash, subject))
-            assert error.value.diag.constraint_name == "ck_usuario_metodo_autenticacion"
+            assert error.value.diag.constraint_name == nombre
         with pytest.raises(psycopg.errors.UniqueViolation) as error:
             conn.execute(insert, ("otro@example.com", None, "google-id"))
         assert error.value.diag.constraint_name == "uq_usuario_google_sub"

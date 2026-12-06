@@ -217,6 +217,13 @@ El prefijo predeterminado es `/api` y la referencia vigente de cada contrato es 
 
 Usá esa respuesta `501` como señal: si una ruta la devuelve, el contrato existe pero la lógica todavía no está. Un `200` de `/api/salud` solo acredita que la API y la base responden.
 
+### Disponibilidad, precio y compra
+
+- **Portal:** la búsqueda pública lista solo viajes programados que todavía no salieron y tienen al menos una silla libre. La fecha se interpreta en `America/Bogota`. Un enlace directo puede mostrar un viaje que ya no admite compras; en ese caso no permite avanzar.
+- **Administración:** el listado conserva todos los viajes. El manifiesto muestra datos ficticios de ejemplo: no acredita quién compró ni sirve para medir ocupación real.
+- **Precio:** `tarifa_base` es la tarifa vigente de la ruta por pasajero, serializada como string decimal. La interfaz muestra el estimado en COP; el servidor calcula el total de la compra y no lo toma del frontend.
+- **Sillas:** la disponibilidad es una instantánea, no una garantía. Si otra operación toma la silla antes de crear la compra, la API responde `409` y la pantalla vuelve a consultar el mapa del viaje.
+
 ## Pruebas
 
 Desde `backend/`:
@@ -224,6 +231,7 @@ Desde `backend/`:
 ```bash
 .venv/bin/python -m pytest -q -m "not integration"   # unitarias y de contrato
 .venv/bin/python -m pytest -q                        # incluye integración con Docker
+.venv/bin/python -m pytest -q tests/test_trip_availability_postgres.py  # disponibilidad y concurrencia
 ```
 
 Desde `frontend/`:

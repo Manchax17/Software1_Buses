@@ -111,6 +111,7 @@ class ViajeOut(BaseModel):
     id_ruta: int
     origen: str
     destino: str
+    tarifa_base: Decimal
     fecha_hora_salida: datetime
     fecha_hora_llegada: datetime
     estado: EstadoViaje

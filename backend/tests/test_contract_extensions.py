@@ -80,6 +80,13 @@ def test_openapi_no_publica_campos_de_producto_fuera_del_diagrama(schema, remove
     assert "tarifa_base" in models["RutaOut"]["properties"]
 
 
+@pytest.mark.parametrize("schema", ["ViajeOut", "ViajeDetalleOut"])
+def test_openapi_publica_tarifa_de_viaje_como_cadena_requerida(schema):
+    viaje = app.openapi()["components"]["schemas"][schema]
+    assert viaje["properties"]["tarifa_base"]["type"] == "string"
+    assert "tarifa_base" in viaje["required"]
+
+
 def test_openapi_no_ofrece_filtro_por_estado_de_ciudad():
     paths = app.openapi()["paths"]
     assert paths["/api/ciudades"]["get"].get("parameters", []) == []

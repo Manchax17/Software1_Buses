@@ -86,6 +86,7 @@ export interface Viaje {
   capacidad_bus: number;
   id_conductor: number;
   nombre_conductor: string;
+  tarifa_base: string;
   sillas_disponibles: number;
 }
 

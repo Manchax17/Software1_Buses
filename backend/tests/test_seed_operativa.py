@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from psycopg import sql
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from compartido import utils
 from compartido.database import get_session
 from helpers import BACKEND_DIR, PostgresContainer, run_alembic
 from main import app
@@ -93,7 +94,7 @@ async def consultas_http(async_url):
         await engine.dispose()
 
 
-def test_diciembre_con_semilla_previa(base_operativa):
+def test_diciembre_con_semilla_previa(base_operativa, monkeypatch):
     url, async_url = base_operativa
     anterior = ejecutar(async_url, ahora=datetime(2026, 11, 20, 12, tzinfo=BOGOTA))
     assert (anterior.returncode, anterior.stderr) == (0, "")
@@ -147,6 +148,7 @@ def test_diciembre_con_semilla_previa(base_operativa):
             agenda[recurso] = destino, llegada + timedelta(hours=1)
     assert any(v[4].astimezone(BOGOTA).date() < v[5].astimezone(BOGOTA).date() for v in viajes)
     assert {viaje[6] for viaje in viajes} == {"PROGRAMADO", "EN_CURSO", "FINALIZADO"}
+    monkeypatch.setattr(utils, "utc_now", lambda: CORTE.astimezone(UTC))
     asyncio.run(consultas_http(async_url))
 
     fin = ejecutar(async_url, *args, ahora=datetime(2027, 1, 2, 12, tzinfo=BOGOTA))

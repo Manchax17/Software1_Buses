@@ -5,20 +5,15 @@ Responsable: Erwin. Completar los TODO sin cambiar los contratos públicos.
 
 from datetime import date
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from compartido.enums import (
-    EstadoGeneral,
-    EstadoReserva,
-    EstadoSilla,
-    EstadoTiquete,
-    EstadoViaje,
-)
+from compartido import utils
+from compartido.enums import EstadoGeneral, EstadoViaje
 from compartido.exceptions import PendingFeatureError
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje
-from ventas.models import ReservaSilla, Tiquete
+from ventas.repository import silla_disponible, sillas_mapa_stmt
 
 _PENDING_DETAIL = "Funcionalidad pendiente: despacho."
 
@@ -74,34 +69,11 @@ async def list_viajes(
     origen_c = aliased(Ciudad)
     destino_c = aliased(Ciudad)
 
-    reserva_vigente = exists(
-        select(1).where(
-            ReservaSilla.id_viaje == Viaje.id_viaje,
-            ReservaSilla.id_silla == SillaBus.id_silla,
-            or_(
-                ReservaSilla.estado == EstadoReserva.CONFIRMADA,
-                and_(
-                    ReservaSilla.estado == EstadoReserva.ACTIVA,
-                    ReservaSilla.fecha_hora_expiracion > func.now(),
-                ),
-            ),
-        )
-    )
-    tiquete_vendido = exists(
-        select(1).where(
-            Tiquete.id_viaje == Viaje.id_viaje,
-            Tiquete.id_silla == SillaBus.id_silla,
-            Tiquete.estado == EstadoTiquete.VENDIDO,
-        )
-    )
+    # Un solo corte para la salida y las reservas, incluso al repetir el conteo.
+    referencia = utils.utc_now()
     disponibles_subq = (
         select(func.count(SillaBus.id_silla))
-        .where(
-            SillaBus.id_bus == Viaje.id_bus,
-            SillaBus.estado == EstadoSilla.HABILITADA,
-            ~reserva_vigente,
-            ~tiquete_vendido,
-        )
+        .where(SillaBus.id_bus == Viaje.id_bus, silla_disponible(referencia))
         .correlate(Viaje)
         .scalar_subquery()
     )
@@ -125,7 +97,11 @@ async def list_viajes(
     )
 
     if solo_programados:
-        stmt = stmt.where(Viaje.estado == EstadoViaje.PROGRAMADO)
+        stmt = stmt.where(
+            Viaje.estado == EstadoViaje.PROGRAMADO,
+            Viaje.fecha_hora_salida > referencia,
+            disponibles_subq > 0,
+        )
     if origen:
         stmt = stmt.where(origen_c.nombre.ilike(f"%{origen.strip()}%"))
     if destino:
@@ -164,36 +140,10 @@ async def get_viaje_completo(
 
 
 async def count_disponibles(session: AsyncSession, viaje_id: int) -> int:
-    reserva_vigente = exists(
-        select(1).where(
-            ReservaSilla.id_viaje == viaje_id,
-            ReservaSilla.id_silla == SillaBus.id_silla,
-            or_(
-                ReservaSilla.estado == EstadoReserva.CONFIRMADA,
-                and_(
-                    ReservaSilla.estado == EstadoReserva.ACTIVA,
-                    ReservaSilla.fecha_hora_expiracion > func.now(),
-                ),
-            ),
-        )
-    )
-    tiquete_vendido = exists(
-        select(1).where(
-            Tiquete.id_viaje == viaje_id,
-            Tiquete.id_silla == SillaBus.id_silla,
-            Tiquete.estado == EstadoTiquete.VENDIDO,
-        )
-    )
-
     stmt = (
         select(func.count(SillaBus.id_silla))
         .join(Viaje, Viaje.id_bus == SillaBus.id_bus)
-        .where(
-            Viaje.id_viaje == viaje_id,
-            SillaBus.estado == EstadoSilla.HABILITADA,
-            ~reserva_vigente,
-            ~tiquete_vendido,
-        )
+        .where(Viaje.id_viaje == viaje_id, silla_disponible(utils.utc_now()))
     )
     result = await session.execute(stmt)
     return int(result.scalar_one())
@@ -202,36 +152,7 @@ async def count_disponibles(session: AsyncSession, viaje_id: int) -> int:
 async def get_sillas_mapa(
     session: AsyncSession, viaje_id: int, bus_id: int
 ) -> list[tuple]:
-    tiene_reserva = exists(
-        select(1).where(
-            ReservaSilla.id_viaje == viaje_id,
-            ReservaSilla.id_silla == SillaBus.id_silla,
-            or_(
-                ReservaSilla.estado == EstadoReserva.CONFIRMADA,
-                and_(
-                    ReservaSilla.estado == EstadoReserva.ACTIVA,
-                    ReservaSilla.fecha_hora_expiracion > func.now(),
-                ),
-            ),
-        )
-    )
-    tiene_tiquete = exists(
-        select(1).where(
-            Tiquete.id_viaje == viaje_id,
-            Tiquete.id_silla == SillaBus.id_silla,
-            Tiquete.estado == EstadoTiquete.VENDIDO,
-        )
-    )
-
-    stmt = (
-        select(
-            SillaBus,
-            tiene_reserva.label("reservada"),
-            tiene_tiquete.label("vendida"),
-        )
-        .where(SillaBus.id_bus == bus_id)
-        .order_by(SillaBus.id_silla)
-    )
+    stmt = sillas_mapa_stmt(viaje_id, utils.utc_now()).where(SillaBus.id_bus == bus_id)
     result = await session.execute(stmt)
     return list(result.all())
 

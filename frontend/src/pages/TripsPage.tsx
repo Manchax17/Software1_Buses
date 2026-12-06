@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/Feedback";
@@ -13,6 +13,7 @@ import {
   formatTime,
   getBogotaHour,
 } from "../lib/format";
+import { formatTripAmount, isCommercialTrip } from "../lib/tripAvailability";
 import type { Viaje } from "../lib/types";
 
 type Periodo = "manana" | "tarde" | "noche";
@@ -30,8 +31,6 @@ function inPeriod(hour: number, period: Periodo): boolean {
 }
 
 function TripCard({ viaje }: { viaje: Viaje }) {
-  const disponible = viaje.sillas_disponibles > 0;
-
   return (
     <article className="flex flex-col gap-4 rounded-xl border border-line bg-white p-5 shadow-sm transition hover:shadow-md sm:flex-row sm:items-center">
       <div className="w-full shrink-0 sm:w-24">
@@ -61,11 +60,7 @@ function TripCard({ viaje }: { viaje: Viaje }) {
 
       <div className="flex shrink-0 items-center justify-between gap-5 border-t border-line pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
         <div>
-          <p
-            className={`text-sm font-bold ${
-              disponible ? "text-emerald-700" : "text-red-600"
-            }`}
-          >
+          <p className="text-sm font-bold text-emerald-700">
             {viaje.sillas_disponibles} sillas
           </p>
           <p className="text-xs text-slate-500">disponibles</p>
@@ -76,8 +71,7 @@ function TripCard({ viaje }: { viaje: Viaje }) {
 
         <div className="text-right">
           <p className="font-display text-xl font-bold text-navy-900">
-            {/* TODO (Raúl): mostrar tarifa_base de la ruta cuando el backend la incluya en ViajeOut */}
-            &mdash;
+            {formatTripAmount(viaje.tarifa_base) ?? "Tarifa no disponible"}
           </p>
           <Link
             to={`/viajes/${viaje.id_viaje}`}
@@ -104,15 +98,11 @@ export function TripsPage() {
     queryFn: () => api.getViajes({ origen, destino, fecha }),
   });
 
-  const filtered = useMemo(() => {
-    const viajes = viajesQuery.data ?? [];
-    if (periodos.length === 0) return viajes;
-    return viajes.filter((viaje) =>
-      periodos.some((periodo) =>
-        inPeriod(getBogotaHour(viaje.fecha_hora_salida), periodo),
-      ),
-    );
-  }, [viajesQuery.data, periodos]);
+  const now = Date.now();
+  const commercial = (viajesQuery.data ?? []).filter((viaje) => isCommercialTrip(viaje, now));
+  const filtered = periodos.length === 0 ? commercial : commercial.filter((viaje) =>
+    periodos.some((periodo) => inPeriod(getBogotaHour(viaje.fecha_hora_salida), periodo)),
+  );
 
   const pageSize = 5;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));

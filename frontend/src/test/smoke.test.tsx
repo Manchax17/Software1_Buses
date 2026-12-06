@@ -17,19 +17,21 @@ import type {
   ViajeDetalle,
 } from "../lib/types";
 
+const fixtureClock = Date.now();
 const viaje: Viaje = {
   id_viaje: 1,
   id_ruta: 1,
   origen: "Bucaramanga",
   destino: "Pamplona",
-  fecha_hora_salida: "2026-12-01T13:00:00Z",
-  fecha_hora_llegada: "2026-12-01T16:30:00Z",
+  fecha_hora_salida: new Date(fixtureClock + 86_400_000).toISOString(),
+  fecha_hora_llegada: new Date(fixtureClock + 99_000_000).toISOString(),
   estado: "PROGRAMADO",
   id_bus: 1,
   placa_bus: "WXY-101",
   capacidad_bus: 20,
   id_conductor: 1,
   nombre_conductor: "Carlos Mendoza",
+  tarifa_base: "42000.00",
   sillas_disponibles: 19,
 };
 
