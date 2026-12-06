@@ -7,22 +7,32 @@ import { ClockIcon, SeatIcon } from "../components/Icons";
 import { SearchSummary } from "../components/SearchSummary";
 import { SeatMap } from "../components/SeatMap";
 import { api } from "../lib/api";
-import { formatDateTime, formatMoney } from "../lib/format";
-import type { SillaMapa } from "../lib/types";
-
-const MAX_SEATS = 5;
+import { formatDateTime } from "../lib/format";
+import {
+  formatTripAmount,
+  MAX_SEATS,
+  tripPurchaseBlock,
+  unavailableSeatIds,
+  useDepartureClock,
+} from "../lib/tripAvailability";
 
 export function TripDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const viajeId = Number(id);
-  const [selectedSeats, setSelectedSeats] = useState<SillaMapa[]>([]);
+  const [selection, setSelection] = useState<{ tripId: number; ids: number[] }>({
+    tripId: viajeId,
+    ids: [],
+  });
+  const selectedIds = selection.tripId === viajeId ? selection.ids : [];
+  const select = (ids: number[]) => setSelection({ tripId: viajeId, ids });
 
   const viajeQuery = useQuery({
     queryKey: ["viaje", viajeId],
     queryFn: () => api.getViaje(viajeId),
     enabled: Number.isFinite(viajeId) && viajeId > 0,
   });
+  const refreshClock = useDepartureClock(viajeQuery.data?.fecha_hora_salida);
 
   if (!Number.isFinite(viajeId) || viajeId <= 0) {
     return (
@@ -40,7 +50,7 @@ export function TripDetailPage() {
     );
   }
 
-  if (viajeQuery.isError || !viajeQuery.data) {
+  if (!viajeQuery.data) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         <ErrorState
@@ -55,26 +65,32 @@ export function TripDetailPage() {
   }
 
   const viaje = viajeQuery.data;
-  const puedeComprar = viaje.estado === "PROGRAMADO";
-  // TODO (Raúl): calcular el total cuando el backend incluya el precio por pasaje en ViajeOut.
-  const total = 0;
+  const purchaseBlock = tripPurchaseBlock(viaje) ??
+    (viajeQuery.isError ? "No se pudo actualizar la disponibilidad." : null);
+  const unavailableIds = unavailableSeatIds(viaje, selectedIds);
+  const validIds = selectedIds.filter((id) => !unavailableIds.includes(id));
+  const selectedSeats = validIds.map((id) => viaje.sillas.find((silla) => silla.id_silla === id)!);
+  const total = formatTripAmount(viaje.tarifa_base, selectedSeats.length);
 
-  const toggleSeat = (silla: SillaMapa) => {
-    if (!puedeComprar) return;
-    const exists = selectedSeats.some((item) => item.id_silla === silla.id_silla);
-    if (exists) {
-      setSelectedSeats((current) =>
-        current.filter((item) => item.id_silla !== silla.id_silla),
-      );
+  const toggleSeat = (id: number) => {
+    if (tripPurchaseBlock(viaje)) {
+      refreshClock();
       return;
     }
-    if (selectedSeats.length >= MAX_SEATS) return;
-    setSelectedSeats((current) => [...current, silla]);
+    if (validIds.includes(id)) {
+      select(validIds.filter((item) => item !== id));
+    } else if (validIds.length < MAX_SEATS) {
+      select([...validIds, id]);
+    }
   };
 
   const continueToPurchase = () => {
-    const sillas = selectedSeats.map((silla) => silla.id_silla).join(",");
-    navigate(`/compra?id_viaje=${viaje.id_viaje}&sillas=${sillas}`);
+    if (tripPurchaseBlock(viaje)) {
+      refreshClock();
+      return;
+    }
+    if (purchaseBlock || viajeQuery.isFetching || unavailableIds.length || !validIds.length) return;
+    navigate(`/compra?id_viaje=${viaje.id_viaje}&sillas=${validIds.join(",")}`);
   };
 
   return (
@@ -92,11 +108,18 @@ export function TripDetailPage() {
         <p className="section-subtitle">
           Elige hasta {MAX_SEATS} sillas para tu viaje.
         </p>
-        {!puedeComprar && (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
-            Este viaje está en estado {viaje.estado.replaceAll("_", " ")} y no
-            admite compras nuevas.
+        {purchaseBlock && (
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800" role="status">
+            {purchaseBlock}
           </p>
+        )}
+        {unavailableIds.length > 0 && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <p role="alert">La disponibilidad cambió. Algunas sillas seleccionadas ya no están libres.</p>
+            <button type="button" className="mt-2 font-semibold underline" onClick={() => select(validIds)}>
+              Quitar sillas no disponibles
+            </button>
+          </div>
         )}
       </div>
 
@@ -104,8 +127,8 @@ export function TripDetailPage() {
         <section className="card">
           <SeatMap
             sillas={viaje.sillas}
-            selectedIds={selectedSeats.map((silla) => silla.id_silla)}
-            onToggle={puedeComprar ? toggleSeat : undefined}
+            selectedIds={validIds}
+            onToggle={purchaseBlock ? undefined : (silla) => toggleSeat(silla.id_silla)}
             maxSelectable={MAX_SEATS}
           />
         </section>
@@ -142,17 +165,17 @@ export function TripDetailPage() {
 
           <div className="mt-4 flex items-end justify-between">
             <span className="font-display text-lg font-bold text-navy-900">
-              Total a pagar
+              Total estimado
             </span>
             <span className="font-display text-3xl font-bold text-navy-900">
-              {formatMoney(total)}
+              {total ?? (selectedSeats.length ? "Tarifa no disponible" : "—")}
             </span>
           </div>
 
           <button
             type="button"
             className="btn-primary mt-5 w-full"
-            disabled={selectedSeats.length === 0 || !puedeComprar}
+            disabled={!validIds.length || !!purchaseBlock || viajeQuery.isFetching || unavailableIds.length > 0}
             onClick={continueToPurchase}
           >
             Continuar al pago

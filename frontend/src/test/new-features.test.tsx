@@ -20,7 +20,7 @@ const manifestTrip = {
   id_viaje: 284, id_ruta: 4, origen: "Pamplona", destino: "Cúcuta",
   fecha_hora_salida: "2026-12-15T13:00:00Z", fecha_hora_llegada: "2026-12-15T15:00:00Z",
   estado: "PROGRAMADO", id_bus: 3, placa_bus: "ABC-123", capacidad_bus: 40,
-  id_conductor: 2, nombre_conductor: "Carlos Martínez", sillas_disponibles: 40,
+  id_conductor: 2, nombre_conductor: "Carlos Martínez", tarifa_base: "40000.00", sillas_disponibles: 40,
 };
 const ciudades = [
   { id_ciudad: 31, nombre: "San Gil" },

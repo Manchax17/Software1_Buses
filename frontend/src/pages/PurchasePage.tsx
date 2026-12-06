@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -13,9 +13,16 @@ import {
   SeatIcon,
 } from "../components/Icons";
 import { SearchSummary } from "../components/SearchSummary";
-import { api } from "../lib/api";
-import { formatDateTime, formatMoney } from "../lib/format";
-import type { Compra, Pago, SillaMapa } from "../lib/types";
+import { api, ApiError } from "../lib/api";
+import { formatDateTime } from "../lib/format";
+import {
+  formatTripAmount,
+  MAX_SEATS,
+  tripPurchaseBlock,
+  unavailableSeatIds,
+  useDepartureClock,
+} from "../lib/tripAvailability";
+import type { Compra, Pago, ViajeDetalle } from "../lib/types";
 
 const compraSchema = z.object({
   pasajeros: z
@@ -34,7 +41,7 @@ const compraSchema = z.object({
       }),
     )
     .min(1, "Seleccione al menos una silla")
-    .max(5, "Máximo cinco pasajeros por compra"),
+    .max(MAX_SEATS, "Máximo cinco pasajeros por compra"),
 });
 
 const cardSchema = z.object({
@@ -77,24 +84,40 @@ function formatCountdown(seconds: number): string {
   return `${minutes}:${remaining}`;
 }
 
+function parseSeatIds(value: string): number[] | null {
+  if (!value) return [];
+  const ids = value.split(",").map(Number);
+  if (ids.length > MAX_SEATS || new Set(ids).size !== ids.length ||
+      ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) return null;
+  return ids;
+}
+
 export function PurchasePage() {
   const [searchParams] = useSearchParams();
   const viajeId = Number(searchParams.get("id_viaje"));
   const sillasParam = searchParams.get("sillas") ?? "";
-  const queryClient = useQueryClient();
+  return <PurchaseCheckout key={`${viajeId}:${sillasParam}`} viajeId={viajeId} sillasParam={sillasParam} />;
+}
 
-  const [selectedSeats, setSelectedSeats] = useState<SillaMapa[]>([]);
+function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasParam: string }) {
+  const queryClient = useQueryClient();
+  const viajeKey = ["viaje", viajeId] as const;
+
+  const [selectedIds, setSelectedIds] = useState(() => parseSeatIds(sillasParam));
+  const seatIds = selectedIds ?? [];
+  const [conflictingIds, setConflictingIds] = useState<number[]>([]);
   const [compra, setCompra] = useState<Compra | null>(null);
   const [pago, setPago] = useState<Pago | null>(null);
   const [metodo, setMetodo] = useState<Metodo>("TARJETA");
   const [selectionError, setSelectionError] = useState<string | null>(null);
-  const lastAppliedSeats = useRef<string | null>(null);
 
   const viajeQuery = useQuery({
-    queryKey: ["viaje", viajeId],
+    queryKey: viajeKey,
     queryFn: () => api.getViaje(viajeId),
     enabled: Number.isFinite(viajeId) && viajeId > 0,
+    refetchOnMount: "always",
   });
+  const refreshClock = useDepartureClock(compra ? undefined : viajeQuery.data?.fecha_hora_salida);
 
   const {
     control,
@@ -103,10 +126,10 @@ export function PurchasePage() {
     formState: { errors },
   } = useForm<CompraForm>({
     resolver: zodResolver(compraSchema),
-    defaultValues: { pasajeros: [] },
+    defaultValues: { pasajeros: seatIds.map(() => ({ nombre: "", documento: "" })) },
   });
 
-  const { fields, replace, remove } = useFieldArray({
+  const { fields, remove } = useFieldArray({
     control,
     name: "pasajeros",
   });
@@ -128,31 +151,22 @@ export function PurchasePage() {
     },
   });
 
-  useEffect(() => {
-    const data = viajeQuery.data;
-    if (!data || !sillasParam || lastAppliedSeats.current === sillasParam) {
-      return;
-    }
-
-    const preselected = sillasParam
-      .split(",")
-      .map((value) => Number(value))
-      .map((id) => data.sillas.find((silla) => silla.id_silla === id))
-      .filter(
-        (silla): silla is SillaMapa => Boolean(silla) && silla!.estado === "LIBRE",
-      );
-
-    lastAppliedSeats.current = sillasParam;
-    setSelectedSeats(preselected);
-    replace(preselected.map(() => ({ nombre: "", documento: "" })));
-  }, [viajeQuery.data, sillasParam, replace]);
-
   const compraMutation = useMutation({
     mutationFn: api.createCompra,
     onSuccess: (data) => {
       setCompra(data);
       setSelectionError(null);
-      queryClient.invalidateQueries({ queryKey: ["viaje", viajeId] });
+      queryClient.invalidateQueries({ queryKey: viajeKey, exact: true });
+    },
+    onError: async (error, submission) => {
+      if (!(error instanceof ApiError) || error.status !== 409) return;
+
+      const { data, isError } = await viajeQuery.refetch();
+      const submittedIds = submission.pasajeros.map((pasajero) => pasajero.id_silla);
+      const lost = data && !isError ? unavailableSeatIds(data, submittedIds) : [];
+      // A 409 overrides the snapshot. If we cannot locate the conflict,
+      // require a fresh selection instead of allowing the same retry.
+      setConflictingIds(lost.length ? lost : submittedIds);
     },
   });
 
@@ -182,7 +196,7 @@ export function PurchasePage() {
     onSuccess: (data) => {
       setPago(data);
       queryClient.invalidateQueries({ queryKey: ["tiquetes"] });
-      queryClient.invalidateQueries({ queryKey: ["viaje", viajeId] });
+      queryClient.invalidateQueries({ queryKey: viajeKey, exact: true });
     },
   });
 
@@ -205,7 +219,7 @@ export function PurchasePage() {
     );
   }
 
-  if (viajeQuery.isError || !viajeQuery.data) {
+  if (!viajeQuery.data) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <ErrorState
@@ -220,23 +234,34 @@ export function PurchasePage() {
   }
 
   const viaje = viajeQuery.data;
-  // TODO (Raúl): calcular el total con tarifa_base de la ruta cuando el backend lo exponga en ViajeOut.
-  const total = 0;
-  const totalCompra = compra ? Number(compra.total) : total;
+  const noLongerFree = unavailableSeatIds(viaje, seatIds);
+  const hasConflict = seatIds.some((id) => conflictingIds.includes(id));
+  const purchaseBlock = viajeQuery.isError
+    ? "No se pudo actualizar la disponibilidad."
+    : tripPurchaseBlock(viaje) ??
+      (selectedIds === null ? `Selecciona entre 1 y ${MAX_SEATS} sillas distintas en el mapa.` : null) ??
+      (noLongerFree.length || hasConflict ? "La disponibilidad cambió. Revisa las sillas antes de continuar." : null);
+  const seatNumber = (id: number) => viaje.sillas.find((silla) => silla.id_silla === id)?.numero ?? id;
+  const fare = formatTripAmount(viaje.tarifa_base) ?? "Tarifa no disponible";
+  const total = compra
+    ? formatTripAmount(compra.total) ?? "Total no disponible"
+    : seatIds.length ? formatTripAmount(viaje.tarifa_base, seatIds.length) ?? "Tarifa no disponible" : "—";
 
-  const removeSeat = (silla: SillaMapa, index: number) => {
-    setSelectedSeats((current) =>
-      current.filter((item) => item.id_silla !== silla.id_silla),
-    );
+  const removeSeat = (index: number) => {
+    setSelectedIds(seatIds.filter((_, seatIndex) => seatIndex !== index));
+    setSelectionError(null);
     remove(index);
   };
 
   const onSubmitCompra = (data: CompraForm) => {
-    if (selectedSeats.length === 0) {
-      setSelectionError("Seleccione al menos una silla antes de continuar.");
+    const latestTrip = queryClient.getQueryState<ViajeDetalle>(viajeKey);
+    if (!latestTrip?.data || latestTrip.fetchStatus === "fetching" || latestTrip.status === "error" ||
+        tripPurchaseBlock(latestTrip.data) || unavailableSeatIds(latestTrip.data, seatIds).length) {
+      refreshClock();
       return;
     }
-    if (data.pasajeros.length !== selectedSeats.length) {
+    if (compraMutation.isPending || hasConflict || !seatIds.length) return;
+    if (data.pasajeros.length !== seatIds.length) {
       setSelectionError(
         "La cantidad de pasajeros no coincide con las sillas seleccionadas.",
       );
@@ -246,7 +271,7 @@ export function PurchasePage() {
       id_viaje: viaje.id_viaje,
       pasajeros: data.pasajeros.map((pasajero, index) => ({
         ...pasajero,
-        id_silla: selectedSeats[index].id_silla,
+        id_silla: seatIds[index],
       })),
     });
   };
@@ -320,7 +345,7 @@ export function PurchasePage() {
                   </Link>
                 </div>
 
-                {selectedSeats.length === 0 ? (
+                {seatIds.length === 0 ? (
                   <div className="mt-5 rounded-lg bg-surface p-5 text-sm text-slate-600">
                     No has seleccionado sillas.{" "}
                     <Link
@@ -344,15 +369,15 @@ export function PurchasePage() {
                               Pasajero {index + 1}
                             </h3>
                             <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-800">
-                              Silla {selectedSeats[index]?.numero ?? "—"}
+                              Silla {seatNumber(seatIds[index])}
+                              {noLongerFree.includes(seatIds[index]) ? " · No disponible" : ""}
                             </span>
                           </div>
                           <button
                             type="button"
                             className="text-xs font-semibold text-red-600 hover:underline"
-                            onClick={() =>
-                              removeSeat(selectedSeats[index], index)
-                            }
+                            disabled={compraMutation.isPending}
+                            onClick={() => removeSeat(index)}
                           >
                             Quitar silla
                           </button>
@@ -399,6 +424,15 @@ export function PurchasePage() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {!compraMutation.isPending && purchaseBlock && (
+                  <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
+                    <p>{purchaseBlock}</p>
+                    <Link className="font-semibold underline" to={`/viajes/${viaje.id_viaje}`}>
+                      Volver al mapa de sillas
+                    </Link>
                   </div>
                 )}
 
@@ -649,32 +683,25 @@ export function PurchasePage() {
                         <SeatIcon className="h-4 w-4 text-emerald-700" />
                         Silla {reserva.numero_silla ?? reserva.id_silla}
                       </span>
-                      <span className="font-medium text-navy-900">
-                        {/* TODO (Raúl): mostrar precio por silla desde tarifa de ruta */}
-                        &mdash;
-                      </span>
                     </div>
                   ))
-                : selectedSeats.map((silla) => (
-                    <div key={silla.id_silla} className="flex justify-between gap-3">
+                : seatIds.map((id) => (
+                    <div key={id} className="flex justify-between gap-3">
                       <span className="flex items-center gap-2 text-slate-700">
                         <SeatIcon className="h-4 w-4 text-emerald-700" />
-                        Silla {silla.numero}
+                        Silla {seatNumber(id)}
                       </span>
-                      <span className="font-medium text-navy-900">
-                        {/* TODO (Raúl): mostrar precio por silla desde tarifa de ruta */}
-                        &mdash;
-                      </span>
+                      <span className="font-medium text-navy-900">{fare}</span>
                     </div>
                   ))}
             </div>
 
             <div className="mt-4 flex items-end justify-between">
               <span className="font-display text-lg font-bold text-navy-900">
-                Total
+                {compra ? "Total" : "Total estimado"}
               </span>
               <span className="font-display text-3xl font-bold text-navy-900">
-                {formatMoney(compra ? totalCompra : total)}
+                {total}
               </span>
             </div>
 
@@ -683,7 +710,7 @@ export function PurchasePage() {
                 type="button"
                 className="btn-primary mt-5 w-full"
                 disabled={
-                  selectedSeats.length === 0 || compraMutation.isPending
+                  !seatIds.length || !!purchaseBlock || viajeQuery.isFetching || compraMutation.isPending
                 }
                 onClick={handleSubmit(onSubmitCompra)}
               >
@@ -715,7 +742,8 @@ export function PurchasePage() {
                 : "La reserva de 10 minutos se activa al confirmar esta compra."}
             </p>
 
-            {compraMutation.isError && (
+            {compraMutation.isError &&
+              !(compraMutation.error instanceof ApiError && compraMutation.error.status === 409) && (
               <p className="mt-3 text-sm font-medium text-red-600" role="alert">
                 {compraMutation.error instanceof Error
                   ? compraMutation.error.message
