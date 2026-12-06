@@ -18,7 +18,20 @@ El archivo [`CODEOWNERS`](CODEOWNERS) está en la raíz y asigna todos los archi
 - `backend/alembic/`: historial de migraciones del esquema PostgreSQL.
 - `backend/tests/`: pruebas de backend, incluidos contratos e integración con PostgreSQL.
 - `frontend/src/`: pantallas, componentes, cliente API y pruebas de frontend.
-- `docker-compose.yml`: PostgreSQL 18 para desarrollo local.
+- `docker-compose.yml`: PostgreSQL 18 para desarrollo local y un servicio opcional `backend` (perfil `api`).
+- `backend/scripts/`: lanzadores y semillas descritos en **Scripts**.
+
+## Scripts
+
+Todos se ejecutan desde `backend/` con el entorno virtual ya creado.
+
+| Script | Para qué sirve | Lee `.env` | Base de datos |
+|---|---|---|---|
+| `python3 scripts/demo_seed.py` | Demostración completa: PostgreSQL descartable, migraciones, 620 viajes de diciembre y API en `127.0.0.1:8003`. | No | Contenedor propio, borrado al salir |
+| `python3 scripts/seed_dev.py` | Semilla anterior, con las cuentas de demostración (`admin@transporte.edu.co` y `cliente@transporte.edu.co`). | Sí | La de `DATABASE_URL` |
+| `python3 scripts/seed_dev.py --diciembre-2026 --confirmar-base <base>` | Agrega 620 viajes ficticios de diciembre de 2026; exige que el nombre termine en `_dev` o `_test`. | Sí | La de `DATABASE_URL` |
+
+Del lado del frontend, en `frontend/`: `npm run dev` (portal en <http://localhost:5173>), `npm test`, `npm run build` y `npm run typecheck`.
 
 ## Puesta en marcha local
 
@@ -97,6 +110,16 @@ alembic current
 uvicorn main:app --app-dir src --reload --port 8003
 ```
 
+#### Backend opcional en Docker Compose
+
+`docker compose up -d postgres` sigue levantando solo la base. Si preferís ejecutar la API en un contenedor junto a ella, usá el perfil `api`. Compose lee el `.env` de la raíz, así que la contraseña de PostgreSQL y el `GOOGLE_CLIENT_ID` público salen de ahí: cada integrante usa los suyos y no hace falta otra configuración. No se usan `VITE_GOOGLE_CLIENT_ID` ni el secreto de cliente de Google.
+
+```bash
+docker compose --profile api up -d --build backend
+```
+
+La API queda en <http://127.0.0.1:8003>, solo en loopback, y Vite sigue ejecutándose fuera de Compose como se indica en **Frontend**. El contenedor no aplica migraciones al arrancar: sobre una base de desarrollo **vacía**, aplicalas una vez con `docker compose --profile api run --rm backend alembic upgrade head`. Sobre una base que ya tiene datos, revisá y respaldá primero. La demo descartable de `scripts/demo_seed.py` es una alternativa separada; no uses ambas con el puerto 8003 a la vez.
+
 #### Semilla operativa: diciembre de 2026
 
 Desde `backend/`, apuntá `DATABASE_URL` y `ALEMBIC_DATABASE_URL` a la misma base PostgreSQL local y descartable de desarrollo o pruebas. El nombre debe terminar en `_dev` o `_test` (por ejemplo, `transporte_dev`); usá `ENVIRONMENT=local` o `ENVIRONMENT=test`. Aplicá las migraciones y ejecutá:
@@ -114,7 +137,7 @@ Corré el modo de diciembre sin otros procesos escribiendo en la base. Si hay un
 
 ### Migraciones: protección de datos existentes
 
-`0001_esquema_inicial` crea el esquema base. `0002_contratos_equipo` queda en el historial. [`0003_limpieza_diagrama`](backend/alembic/versions/0003_limpieza_diagrama.py) retira columnas históricas ajenas al alcance y vuelve a exigir el hash de contraseña de usuario. Alembic administra el esquema; Docker solo inicia PostgreSQL.
+`0001_esquema_inicial` crea el esquema base. `0002_contratos_equipo` queda en el historial. [`0003_limpieza_diagrama`](backend/alembic/versions/0003_limpieza_diagrama.py) retira columnas históricas ajenas al alcance y vuelve a exigir el hash de contraseña de usuario. Alembic administra el esquema; Docker solo inicia PostgreSQL y, si usás el perfil `api`, el backend sin ejecutar migraciones.
 
 La revisión `0003` requiere aislamiento `READ COMMITTED` y toma bloqueos exclusivos sobre seis tablas antes de comprobar los datos. Si detecta valores no nulos en campos que va a retirar y cuyas guardas exigen `NULL`, u otros datos incompatibles, **interrumpe la migración antes de modificar el esquema**, sin descartar los datos existentes. Consulta el archivo de la migración para ver los campos y las guardas exactas.
 
@@ -140,31 +163,64 @@ El proxy de Vite dirige `/api` al backend local. Si cambias su puerto, ajusta `V
 
 1. En Google Cloud (Google Auth Platform → Clientes), crea un ID de cliente OAuth de tipo **Aplicación web**. Añade `http://localhost:5173` a **Orígenes autorizados de JavaScript** (sin ruta). Usa ese mismo origen al abrir el portal. Si la app de Google está en modo de prueba, añade allí las cuentas que probarán el ingreso.
 2. Configura `GOOGLE_CLIENT_ID` en el entorno **del backend** y reinícialo. Por ejemplo, en la terminal desde la que lo inicias: `export GOOGLE_CLIENT_ID='<id-de-cliente-web>.apps.googleusercontent.com'`. El ID de cliente es público; no se necesita un secreto de cliente ni una variable adicional en el frontend.
-3. Abre `/ingresar`. El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial de Google solo si el backend está configurado. Sin `GOOGLE_CLIENT_ID`, permanece disponible el ingreso por correo y contraseña. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
+3. Abre `http://localhost:5173/ingresar`. El frontend consulta el desafío mediante `/api` en el mismo origen del portal (el proxy de Vite en local) y carga el botón oficial con el logo de Google cuando el backend está configurado. Sin `GOOGLE_CLIENT_ID`, el botón de Google se ve deshabilitado con un aviso y el ingreso por correo y contraseña sigue disponible. En un despliegue, registra el origen HTTPS del portal en Google Cloud y sirve `/api` desde ese mismo origen.
+
+Si usas el lanzador de demostración, pasa el ID en la terminal al iniciarlo. El lanzador no lee `.env`; envía este ID público únicamente al proceso de la API y sigue usando una base descartable:
+
+```bash
+cd backend
+GOOGLE_CLIENT_ID='<id-de-cliente-web>.apps.googleusercontent.com' python3 scripts/demo_seed.py
+```
+
+Al parar o reiniciar el lanzador se pierden las cuentas creadas en esa ejecución.
 
 Una identidad de Google nueva puede crear una cuenta de cliente que solo ingresa con Google, sin contraseña local. El sistema no vincula cuentas automáticamente por coincidencia de correo ni concede roles administrativos desde Google. El frontend conserva la sesión emitida por la aplicación, no la credencial de Google.
 
 Las pruebas de frontend simulan Google Identity Services y las respuestas de la API; no comprueban el origen autorizado, la cookie real del desafío ni un inicio de sesión con una cuenta real. Esa comprobación requiere un cliente web autorizado y una prueba manual con el backend integrado.
 
-## API: contratos disponibles y lógica pendiente
+## API
 
-Con el prefijo predeterminado `/api`, `GET /salud` comprueba la conexión a PostgreSQL. `POST /usuarios/ingresar` inicia sesión con correo y contraseña, y `GET /usuarios/yo` consulta el usuario autenticado. El acceso opcional con Google usa el desafío y el ingreso descritos arriba. Para las operaciones pendientes, Swagger describe el contrato esperado, no un resultado ya implementado:
+El prefijo predeterminado es `/api` y la referencia vigente de cada contrato es Swagger en <http://localhost:8003/docs>.
 
-| Dominio | Ejemplos de rutas de negocio pendientes, relativas a `/api` |
+- `GET /salud` comprueba la conexión con PostgreSQL.
+- `POST /usuarios/registro`, `POST /usuarios/ingresar` y `GET /usuarios/yo` cubren el alta y la sesión con correo y contraseña.
+- `POST /usuarios/recuperar` y `POST /usuarios/restablecer` emiten y consumen un token de recuperación de un solo uso. En `ENVIRONMENT=local` el token se escribe solo en el log del servidor: el envío por correo todavía no está implementado.
+- El ingreso con Google usa `GET /usuarios/google/desafio` y `POST /usuarios/google/ingresar`.
+- Catálogo, programación de viajes, ventas, pagos simulados y cancelaciones tienen sus propias rutas; las que aún no están implementadas responden `501` con `{"code": "pendiente"}`.
+
+Usá esa respuesta `501` como señal: si una ruta la devuelve, el contrato existe pero la lógica todavía no está. Un `200` de `/api/salud` solo acredita que la API y la base responden.
+
+## Pruebas
+
+Desde `backend/`:
+
+```bash
+.venv/bin/python -m pytest -q -m "not integration"   # unitarias y de contrato
+.venv/bin/python -m pytest -q                        # incluye integración con Docker
+```
+
+Desde `frontend/`:
+
+```bash
+npm test        # vitest
+npm run build   # tsc --noEmit && vite build
+```
+
+Las pruebas marcadas `integration` levantan su propio PostgreSQL 18 con testcontainers y no tocan tu base de desarrollo. La suite de frontend simula la API y Google Identity Services.
+
+## Problemas frecuentes
+
+| Síntoma | Causa y solución |
 |---|---|
-| Usuarios | `POST /usuarios/recuperar` y `/usuarios/restablecer`. |
-| Despacho | `GET /ciudades`, `/rutas`, `/buses`, `/conductores`, `/viajes` y `/viajes/{viaje_id}`. También están pendientes el catálogo y la programación administrativa, incluido `PATCH /admin/viajes/{viaje_id}/estado`. |
-| Ventas | `POST /compras`; `GET /compras/{compra_id}` y `/mis-tiquetes`. |
-| Pagos | `POST /pagos/simulado` y `GET /pagos/{compra_id}`. La primera ruta es un contrato de simulación pendiente, no una pasarela que procese pagos. |
-| Cancelaciones | `GET /cancelaciones/cotizacion/{tiquete_id}` y `POST /cancelaciones/{tiquete_id}`. |
+| `503` con `google_no_configurado` en `/api/usuarios/google/desafio` | El backend no recibió `GOOGLE_CLIENT_ID`. Con el lanzador, pasalo al iniciar; con Compose o `uvicorn`, cargalo desde el `.env` de la raíz. |
+| El botón de Google aparece deshabilitado | Mismo caso anterior. El ingreso por correo y contraseña sigue disponible. |
+| `401 Credenciales inválidas` al ingresar | Correo o contraseña incorrectos, o cuenta inexistente. Una cuenta inactiva responde `403`. |
+| `423` al ingresar | Cinco intentos fallidos seguidos bloquean la cuenta 15 minutos. El bloqueo vive en memoria del proceso. |
+| `501` con `code: pendiente` | Esa operación todavía no está implementada. |
+| `502` en la API | Vite no alcanza al backend: verificá que escuche en `8003` y que `VITE_PROXY_TARGET` coincida. |
+| `address already in use` en `8003` | La demo y el backend de Compose no pueden usar el mismo puerto a la vez. Frená uno de los dos. |
+| Las cuentas desaparecen al reiniciar | La demo usa una base descartable. Para datos persistentes usá el PostgreSQL de Compose y las migraciones explícitas. |
 
-Las **reglas pendientes** incluyen un máximo de cinco intentos de acceso y sesiones de 30 minutos; compras de uno a cinco pasajeros y reservas de diez minutos; límite de espera de 30 segundos en la pasarela; y reembolsos del 90 % con más de 24 h de anticipación, 50 % en la franja de 2 a 24 h y 0 % con menos de 2 h. La guía separa estos requisitos y sus pruebas de lo que el código ya ofrece.
+## Alcance
 
-## Verificación pendiente
-
-Estos son los comandos previstos, no resultados de aceptación de la versión actual:
-
-- En `backend/`: `pytest -q`. La integración con PostgreSQL requiere Docker; para ejecutar solo pruebas sin esa integración, usa `pytest -q -m "not integration"`.
-- En `frontend/`: `npm test` y `npm run build`.
-
-Queda por verificar la migración con bases aisladas, los componentes del portal y del panel que aún no tienen pruebas y los recorridos de extremo a extremo con la API integrada. Una pantalla con respuestas simuladas, un `501` esperado o una respuesta saludable de `/api/salud` no acredita que el negocio funcione.
+Este repositorio es una base de implementación académica, no un sistema de venta operativo: los pagos son simulados y no hay pasarela real, envío de correo ni despliegue productivo. Las reglas de negocio pendientes (límites de compra, reservas de diez minutos, política de reembolso y espera máxima de la pasarela) están descritas en la [guía del equipo](GUIA_EQUIPO.md).
