@@ -4,13 +4,13 @@ Monorepositorio con backend FastAPI, PostgreSQL/Alembic y frontend React/Vite. E
 
 Esta rama es una **base de implementación**, no un sistema operativo de venta de tiquetes. Hay modelos, migraciones, contratos HTTP y pantallas para el Portal Viajero y el Panel Administrador. Frontend y backend siguen en desarrollo. Las operaciones de negocio sin implementar devuelven HTTP `501` cuando la petición supera las validaciones de entrada y acceso aplicables.
 
-- [Guía del equipo](GUIA_EQUIPO.md) · [PDF](GUIA_EQUIPO.pdf): responsabilidades y criterios de aceptación. Diego es responsable del adaptador de la pasarela; Jefferson, de la política y el proceso de cancelación y reembolso.
+- [Guía del equipo](GUIA_EQUIPO.md) · [PDF](GUIA_EQUIPO.pdf): responsabilidades por rol y criterios de aceptación de cada dominio.
 - [Estado de cobertura](ESTADO_CUBIERTO_Y_PENDIENTE.md) · [PDF](ESTADO_CUBIERTO_Y_PENDIENTE.pdf): qué existe en el código y qué falta implementar o verificar.
 - [Guía para abrir una pull request sin fork](CONTRIBUIR_PULL_REQUEST.md): cómo trabajar en una rama del mismo repositorio y solicitar revisión.
 
-## Revisión de cambios (CODEOWNERS)
+## Revisión de cambios
 
-El archivo [`CODEOWNERS`](CODEOWNERS) está en la raíz y asigna todos los archivos (`*`) a `@manchax17`. GitHub usa el archivo de la rama base de la pull request. Las solicitudes automáticas dependen de que esa rama contenga el archivo, de la configuración de GitHub y de que `@manchax17` tenga acceso de escritura. El archivo no exige aprobación por sí solo; eso se configura mediante reglas de la rama. Solicita la revisión a `@manchax17` si no aparece automáticamente.
+El archivo [`CODEOWNERS`](CODEOWNERS) de la raíz define quién revisa las modificaciones, y GitHub lo toma de la rama base de cada pull request. Que la solicitud de revisión aparezca sola depende de la configuración del repositorio y de que la persona revisora tenga acceso de escritura; el archivo por sí solo no exige aprobación, eso se configura con reglas de rama. El flujo para proponer cambios está en [CONTRIBUIR_PULL_REQUEST.md](CONTRIBUIR_PULL_REQUEST.md).
 
 ## Estructura
 
@@ -28,7 +28,7 @@ Todos se ejecutan desde `backend/` con el entorno virtual ya creado.
 | Script | Para qué sirve | Lee `.env` | Base de datos |
 |---|---|---|---|
 | `python3 scripts/demo_seed.py` | Demostración completa: PostgreSQL descartable, migraciones, 620 viajes de diciembre y API en `127.0.0.1:8003`. | No | Contenedor propio, borrado al salir |
-| `python3 scripts/seed_dev.py` | Semilla anterior, con las cuentas de demostración (`admin@transporte.edu.co` y `cliente@transporte.edu.co`). | Sí | La de `DATABASE_URL` |
+| `python3 scripts/seed_dev.py` | Semilla anterior: ciudades, rutas, buses, conductores, viajes y cuentas de demostración definidas en el propio script. | Sí | La de `DATABASE_URL` |
 | `python3 scripts/seed_dev.py --diciembre-2026 --confirmar-base <base>` | Agrega 620 viajes ficticios de diciembre de 2026; exige que el nombre termine en `_dev` o `_test`. | Sí | La de `DATABASE_URL` |
 
 Del lado del frontend, en `frontend/`: `npm run dev` (portal en <http://localhost:5173>), `npm test`, `npm run build` y `npm run typecheck`.
