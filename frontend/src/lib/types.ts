@@ -16,6 +16,15 @@ export type EstadoReserva = "ACTIVA" | "CONFIRMADA" | "LIBERADA" | "EXPIRADA";
 export type EstadoTiquete = "VENDIDO" | "CANCELADO";
 export type EstadoPago = "PENDIENTE" | "APROBADO" | "RECHAZADO";
 export type MetodoPago = "TARJETA" | "PSE";
+export type EstadoFinancieroWompi =
+  | "PENDIENTE"
+  | "APROBADO"
+  | "CONCILIACION_MANUAL";
+export type EstadoOperativoWompi =
+  | "PENDIENTE"
+  | "EMITIDO"
+  | "REVISION_MANUAL";
+export type EstadoIncidenciaFinanciera = "PENDIENTE" | "RESUELTA";
 export type EstadoSillaMapa =
   | "LIBRE"
   | "RESERVADA"
@@ -157,6 +166,42 @@ export interface Pago {
   fecha_hora: string;
   referencia_pasarela: string;
   mensaje: string | null;
+}
+
+export interface WompiInicio {
+  id_compra: number;
+  referencia: string;
+  monto_centavos: number;
+  moneda: "COP";
+  llave_publica: string;
+  firma_integridad: string;
+  entorno: "sandbox";
+}
+
+export interface WompiTicket {
+  codigo_tiquete: string;
+  id_silla: number;
+  estado: string;
+}
+
+export interface WompiEstado {
+  id_compra: number;
+  referencia: string;
+  estado_financiero: EstadoFinancieroWompi;
+  estado_operativo: EstadoOperativoWompi;
+  mensaje: string;
+  tickets: WompiTicket[];
+}
+
+export interface IncidenciaFinanciera {
+  id_incidencia: number;
+  id_compra: number;
+  referencia: string;
+  id_externo: string | null;
+  monto_centavos: number;
+  motivo: string;
+  estado: EstadoIncidenciaFinanciera;
+  creado_en: string;
 }
 
 export interface Cotizacion {

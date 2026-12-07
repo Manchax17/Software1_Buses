@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { BrandLogo } from "./BrandLogo";
 import {
+  AlertTriangleIcon,
   BellIcon,
   BusIcon,
   ClipboardListIcon,
@@ -47,6 +48,14 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         >
           <ClipboardListIcon className="h-5 w-5" />
           Programación de Viajes
+        </NavLink>
+        <NavLink
+          to="/admin/incidencias-financieras"
+          className={adminNavClass}
+          onClick={onNavigate}
+        >
+          <AlertTriangleIcon className="h-5 w-5" />
+          Incidencias Financieras
         </NavLink>
         <span className="admin-nav-link cursor-default opacity-45" title="Próximamente">
           <UsersIcon className="h-5 w-5" />
