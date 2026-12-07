@@ -1,8 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 
 import {
@@ -12,15 +12,16 @@ import {
   MailIcon,
   ShieldCheckIcon,
 } from "../components/Icons";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 
 const recoverSchema = z.object({
   correo: z.email("Ingrese un correo válido"),
 });
 
+const tokenSchema = z.string().trim().min(10, "Pegue el token recibido");
 const resetSchema = z
   .object({
-    token: z.string().trim().min(10, "Pegue el token recibido"),
+    token: tokenSchema,
     password: z
       .string()
       .min(8, "Mínimo 8 caracteres")
@@ -34,9 +35,31 @@ const resetSchema = z
 
 type RecoverForm = z.infer<typeof recoverSchema>;
 type ResetForm = z.infer<typeof resetSchema>;
+type ResetStatus = "idle" | "pending" | "success" | { error: string };
+
+const tokenFragmentPrefix = "#token=";
+const emptyReset: ResetForm = { token: "", password: "", confirmar: "" };
+
+function decodeLinkToken(encoded: string): string | null {
+  // The email contains one URI-encoded value, not a list of parameters.
+  if (/[&#]/.test(encoded)) return null;
+  try {
+    const token = decodeURIComponent(encoded);
+    return token.length <= 200 && !/\s/.test(token) && tokenSchema.safeParse(token).success
+      ? token
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function RecoverPage() {
+  const { pathname, search, hash, key } = useLocation();
+  const navigate = useNavigate();
   const [mode, setMode] = useState<"solicitar" | "restablecer">("solicitar");
+  const [fromLink, setFromLink] = useState(false);
+  const [resetStatus, setResetStatus] = useState<ResetStatus>("idle");
+  const resetAttempt = useRef(0);
 
   const recoverForm = useForm<RecoverForm>({
     resolver: zodResolver(recoverSchema),
@@ -45,20 +68,71 @@ export function RecoverPage() {
 
   const resetForm = useForm<ResetForm>({
     resolver: zodResolver(resetSchema),
-    defaultValues: { token: "", password: "", confirmar: "" },
+    defaultValues: emptyReset,
   });
+  const { reset } = resetForm;
+
+  useLayoutEffect(() => {
+    const previous = document.head.querySelector<HTMLMetaElement>('meta[name="referrer"]');
+    const referrer = document.createElement("meta");
+    referrer.name = "referrer";
+    referrer.content = "no-referrer";
+    document.head.append(referrer);
+    return () => {
+      // Removing the tag alone can leave the policy active in the same SPA document.
+      referrer.content = previous?.content || "strict-origin-when-cross-origin";
+      referrer.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hash.startsWith(tokenFragmentPrefix)) return;
+
+    const token = decodeLinkToken(hash.slice(tokenFragmentPrefix.length));
+    navigate({ pathname, search, hash: "" }, { replace: true });
+    if (token === null) return;
+
+    resetAttempt.current++;
+    reset({ ...emptyReset, token });
+    setResetStatus("idle");
+    setFromLink(true);
+    setMode("restablecer");
+  }, [hash, key, navigate, pathname, reset, search]);
 
   const recoverMutation = useMutation({
     mutationFn: (data: RecoverForm) => api.recover(data.correo),
   });
 
-  const resetMutation = useMutation({
-    mutationFn: (data: ResetForm) => api.resetPassword(data.token, data.password),
-    onSuccess: () => {
-      resetForm.reset();
-      setMode("solicitar");
-    },
-  });
+  function returnToRequest() {
+    resetAttempt.current++;
+    if (fromLink) reset(emptyReset);
+    setFromLink(false);
+    setResetStatus("idle");
+    setMode("solicitar");
+  }
+
+  async function submitReset({ token, password }: ResetForm) {
+    const attempt = ++resetAttempt.current;
+    setResetStatus("pending");
+    // Keep the token and password out of the shared mutation cache.
+    try {
+      await api.resetPassword(token, password);
+    } catch (error) {
+      if (attempt !== resetAttempt.current) return;
+      setResetStatus({
+        error: error instanceof ApiError && error.status === 400
+          ? "El token no es válido o ha vencido. Solicita un nuevo enlace."
+          : "No fue posible restablecer la contraseña. Inténtalo de nuevo.",
+      });
+      return;
+    }
+
+    if (attempt !== resetAttempt.current) return;
+    reset(emptyReset);
+    setFromLink(false);
+    setResetStatus("success");
+    setMode("solicitar");
+  }
 
   if (mode === "restablecer") {
     return (
@@ -70,30 +144,34 @@ export function RecoverPage() {
           Define una nueva contraseña
         </h1>
         <p className="mt-2 text-base text-slate-600">
-          Pega el token de recuperación y elige una contraseña nueva. El token
-          vence en 30 minutos.
+          {fromLink
+            ? "Elige una contraseña nueva. El enlace de recuperación vence en 30 minutos."
+            : "Pega el token de recuperación y elige una contraseña nueva. El token vence en 30 minutos."}
         </p>
 
         <form
           className="mt-8 space-y-4"
-          onSubmit={resetForm.handleSubmit((data) => resetMutation.mutate(data))}
+          onSubmit={resetForm.handleSubmit(submitReset)}
         >
-          <div>
-            <label htmlFor="token" className="label-field">
-              Token de recuperación
-            </label>
-            <input
-              id="token"
-              className="input-field"
-              placeholder="Pega aquí el token"
-              {...resetForm.register("token")}
-            />
-            {resetForm.formState.errors.token && (
-              <p className="field-error">
-                {resetForm.formState.errors.token.message}
-              </p>
-            )}
-          </div>
+          {!fromLink && (
+            <div>
+              <label htmlFor="token" className="label-field">
+                Token de recuperación
+              </label>
+              <input
+                id="token"
+                className="input-field"
+                placeholder="Pega aquí el token"
+                autoComplete="off"
+                {...resetForm.register("token")}
+              />
+              {resetForm.formState.errors.token && (
+                <p className="field-error">
+                  {resetForm.formState.errors.token.message}
+                </p>
+              )}
+            </div>
+          )}
           <div>
             <label htmlFor="nueva" className="label-field">
               Nueva contraseña
@@ -130,27 +208,25 @@ export function RecoverPage() {
             )}
           </div>
 
-          {resetMutation.isError && (
-            <p className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
-              {resetMutation.error instanceof Error
-                ? resetMutation.error.message
-                : "No fue posible restablecer la contraseña"}
+          {typeof resetStatus === "object" && (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
+              {resetStatus.error}
             </p>
           )}
 
           <button
             type="submit"
             className="btn-primary w-full"
-            disabled={resetMutation.isPending}
+            disabled={resetStatus === "pending"}
           >
-            {resetMutation.isPending ? "Actualizando…" : "Cambiar contraseña"}
+            {resetStatus === "pending" ? "Actualizando…" : "Cambiar contraseña"}
           </button>
         </form>
 
         <button
           type="button"
           className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-navy-900 hover:text-brand-dark"
-          onClick={() => setMode("solicitar")}
+          onClick={returnToRequest}
         >
           <ArrowLeftIcon className="h-4 w-4" />
           Volver a solicitar un token
@@ -168,13 +244,21 @@ export function RecoverPage() {
         Recupera tu contraseña
       </h1>
       <p className="mt-2 text-base text-slate-600">
-        Solicita un token de recuperación. En esta entrega el envío por correo
-        está pendiente; en entorno local el token aparece en el log del backend.
+        Solicita un enlace por correo para restablecer tu contraseña.
       </p>
+      {resetStatus === "success" && (
+        <div role="status" aria-label="Contraseña actualizada" className="mt-4 flex items-start gap-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
+          <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>Tu contraseña se actualizó. Ya puedes iniciar sesión.</p>
+        </div>
+      )}
 
       <form
         className="mt-8 space-y-5"
-        onSubmit={recoverForm.handleSubmit((data) => recoverMutation.mutate(data))}
+        onSubmit={recoverForm.handleSubmit((data) => {
+          setResetStatus("idle");
+          recoverMutation.mutate(data);
+        })}
       >
         <div>
           <label htmlFor="correo" className="label-field">
@@ -201,8 +285,8 @@ export function RecoverPage() {
           <div className="flex items-start gap-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
             <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0" />
             <p>
-              Si el correo existe, se generó un token de recuperación. No se
-              envió un correo real en esta entrega.
+              Si podemos recuperar la cuenta asociada a ese correo, te enviaremos
+              un enlace para restablecer tu contraseña.
             </p>
           </div>
         )}
@@ -228,7 +312,10 @@ export function RecoverPage() {
       <button
         type="button"
         className="mt-4 w-full text-center text-sm font-semibold text-navy-900 hover:text-brand-dark"
-        onClick={() => setMode("restablecer")}
+        onClick={() => {
+          setResetStatus("idle");
+          setMode("restablecer");
+        }}
       >
         Ya tengo un token
       </button>
@@ -236,6 +323,7 @@ export function RecoverPage() {
       <div className="mt-6 border-t border-line pt-6 text-center">
         <Link
           to="/ingresar"
+          rel="noreferrer"
           className="inline-flex items-center gap-2 text-sm font-semibold text-navy-900 hover:text-brand-dark"
         >
           <ArrowLeftIcon className="h-4 w-4" />

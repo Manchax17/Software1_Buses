@@ -2,18 +2,25 @@
 
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
+from starlette.types import Message, Receive, Scope, Send
 
+from compartido import database
 from compartido.auth import CurrentUser
 from compartido.config import settings
 from compartido.database import get_session
+from compartido.exceptions import DatabaseUnavailableError
 from compartido.schemas import MessageResponse
-from usuarios import google_identity, service
+from usuarios import google_identity, recovery_limits, recovery_mail, service
 from usuarios.schemas import (
     GoogleChallengeResponse,
     GoogleLoginRequest,
@@ -135,38 +142,82 @@ async def yo(user: CurrentUser) -> UsuarioOut:
     return UsuarioOut.model_validate(user)
 
 
-@legacy_router.post(
+class RecoveryRoute(APIRoute):
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_no_store(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+            await send(message)
+
+        # Incluye las respuestas que genera el handler de dominio sin cambiar su contrato.
+        await super().handle(scope, receive, send_no_store)
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                return await original(request)
+            except RequestValidationError as error:
+                # No devolver input/ctx: pueden contener el token, contraseña o correo.
+                return JSONResponse(status_code=422, content={"detail": [
+                    {key: issue[key] for key in ("type", "loc", "msg")} for issue in error.errors()
+                ]})
+
+        return handler
+
+
+recovery_router = APIRouter(route_class=RecoveryRoute)
+
+
+async def get_recovery_session_factory() -> recovery_mail.RecoverySessionFactory:
+    return database.SessionFactory
+
+
+@recovery_router.post(
     "/recuperar",
     response_model=MessageResponse,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Solicitar recuperación de contraseña",
+    description="Devuelve una respuesta genérica, incluso si no se puede iniciar la recuperación.",
 )
 async def recuperar(
-    data: RecuperarRequest, session: AsyncSession = Depends(get_session)
-) -> MessageResponse:
-    token = await service.request_password_recovery(session, data)
-    if token is not None and settings.environment == "local":
-        # Solo en desarrollo y solo en el log del servidor. El envío real por
-        # SMTP está pendiente; nunca se devuelve el token en la respuesta.
-        logger.info(
-            "Token de recuperación de desarrollo para %s: %s", data.correo, token
-        )
-    return MessageResponse(
-        detail="Si el correo existe, se generó un enlace de recuperación"
-    )
+    data: RecuperarRequest, request: Request,
+    session_factory: recovery_mail.RecoverySessionFactory = Depends(get_recovery_session_factory),
+) -> MessageResponse | Response:
+    accepted = MessageResponse(detail="Si el correo existe, se generó un enlace de recuperación")
+    origin = settings.frontend_url
+    if not settings.smtp_enabled or not origin:
+        return accepted
+    address = service.recovery_address(data)
+    if not recovery_limits.limits.admit(address, request.client.host if request.client else None):
+        return accepted
+    slot = recovery_mail.reserve_delivery()
+    if slot is None:
+        return accepted
+
+    return recovery_mail.RecoveryResponse(accepted.model_dump(), slot, address, origin, session_factory)
 
 
-@legacy_router.post(
+@recovery_router.post(
     "/restablecer",
     response_model=MessageResponse,
     summary="Restablecer contraseña con un token de un solo uso",
+    responses={503: {"description": "No se pudo restablecer la contraseña."}},
 )
 async def restablecer(
     data: RestablecerRequest, session: AsyncSession = Depends(get_session)
 ) -> MessageResponse:
-    await service.reset_password(session, data)
+    try:
+        await service.reset_password(session, data)
+    except SQLAlchemyError:
+        with suppress(SQLAlchemyError):
+            await session.rollback()
+        logger.warning("No se pudo confirmar el restablecimiento de contraseña.")
+        raise DatabaseUnavailableError("No se pudo restablecer la contraseña.") from None
     return MessageResponse(detail="Contraseña actualizada")
 
 
+legacy_router.include_router(recovery_router)
 legacy_router.include_router(google_router)
 router.include_router(legacy_router)
