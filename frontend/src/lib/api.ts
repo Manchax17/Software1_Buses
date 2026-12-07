@@ -16,6 +16,7 @@ import type {
   Usuario,
   Viaje,
   ViajeDetalle,
+  WompiConciliacion,
   WompiEstado,
   WompiInicio,
 } from "./types";
@@ -282,6 +283,12 @@ export const api = {
   adminGetViajes: () => request<Viaje[]>("/admin/viajes", { auth: true }),
   adminGetIncidenciasFinancieras: () =>
     request<IncidenciaFinanciera[]>("/admin/incidencias-financieras", { auth: true }),
+  conciliarWompi: (idExterno: string) =>
+    request<WompiConciliacion>("/admin/wompi/conciliar", {
+      method: "POST",
+      auth: true,
+      body: { id_externo: idExterno },
+    }),
   adminCreateCiudad: (data: { nombre: string }) =>
     request<Ciudad>("/admin/ciudades", {
       method: "POST",

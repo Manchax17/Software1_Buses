@@ -193,10 +193,28 @@ export interface WompiEstado {
   tickets: WompiTicket[];
 }
 
+export type ResultadoConciliacionWompi =
+  | "EMITIDO"
+  | "REVISION_MANUAL"
+  | "COBRO_ADICIONAL"
+  | "REPETIDA"
+  | "PENDIENTE"
+  | "RECHAZADO"
+  | "ERROR"
+  | "ANULADO";
+
+export interface WompiConciliacion {
+  resultado: ResultadoConciliacionWompi;
+  id_compra: number;
+  referencia: string;
+}
+
 export interface IncidenciaFinanciera {
   id_incidencia: number;
   id_compra: number;
   referencia: string;
+  // El identificador externo y el monto pertenecen al cobro concreto enlazado a
+  // la incidencia, no necesariamente al primer intento de la compra.
   id_externo: string | null;
   monto_centavos: number;
   motivo: string;
