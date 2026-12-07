@@ -11,7 +11,10 @@ from fastapi.routing import APIRoute
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
+from starlette.types import Message, Receive, Scope, Send
 
+from compartido import database
 from compartido.auth import CurrentUser
 from compartido.config import settings
 from compartido.database import get_session
@@ -140,6 +143,15 @@ async def yo(user: CurrentUser) -> UsuarioOut:
 
 
 class RecoveryRoute(APIRoute):
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_no_store(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+            await send(message)
+
+        # Incluye las respuestas que genera el handler de dominio sin cambiar su contrato.
+        await super().handle(scope, receive, send_no_store)
+
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
         original = super().get_route_handler()
 
@@ -158,6 +170,10 @@ class RecoveryRoute(APIRoute):
 recovery_router = APIRouter(route_class=RecoveryRoute)
 
 
+async def get_recovery_session_factory() -> recovery_mail.RecoverySessionFactory:
+    return database.SessionFactory
+
+
 @recovery_router.post(
     "/recuperar",
     response_model=MessageResponse,
@@ -166,7 +182,8 @@ recovery_router = APIRouter(route_class=RecoveryRoute)
     description="Devuelve una respuesta genérica, incluso si no se puede iniciar la recuperación.",
 )
 async def recuperar(
-    data: RecuperarRequest, request: Request, session: AsyncSession = Depends(get_session),
+    data: RecuperarRequest, request: Request,
+    session_factory: recovery_mail.RecoverySessionFactory = Depends(get_recovery_session_factory),
 ) -> MessageResponse | Response:
     accepted = MessageResponse(detail="Si el correo existe, se generó un enlace de recuperación")
     origin = settings.frontend_url
@@ -179,24 +196,7 @@ async def recuperar(
     if slot is None:
         return accepted
 
-    handed_off = False
-    try:
-        token = await service.request_password_recovery(session, address)
-        if token is None:
-            return accepted
-        message = recovery_mail.render_recovery_mail(origin, address, token, service.RECOVERY_TOKEN_MINUTES)
-        response = recovery_mail.RecoveryResponse(accepted.model_dump(), slot, message)
-        await session.commit()
-        handed_off = True
-        return response
-    except Exception:
-        with suppress(SQLAlchemyError):
-            await session.rollback()
-        logger.warning("No se pudo confirmar la emisión de recuperación.")
-        return accepted
-    finally:
-        if not handed_off:
-            slot.abandon()
+    return recovery_mail.RecoveryResponse(accepted.model_dump(), slot, address, origin, session_factory)
 
 
 @recovery_router.post(

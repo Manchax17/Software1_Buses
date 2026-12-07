@@ -6,8 +6,9 @@ import smtplib
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html.parser import HTMLParser
+from json import loads
 from tempfile import TemporaryDirectory
-from threading import Event, get_ident
+from threading import Event, Lock, get_ident
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -16,7 +17,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.engine import URL
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from compartido import database, security
@@ -25,6 +26,7 @@ from helpers import PostgresContainer
 from main import app
 from usuarios import recovery_limits, service
 from usuarios.models import TokenRecuperacion, Usuario
+from usuarios.router import get_recovery_session_factory
 
 pytestmark = pytest.mark.integration
 ISSUE = "/api/usuarios/recuperar"
@@ -40,6 +42,8 @@ NEW_PASSWORD = "contraseña-nueva"
 ORIGIN = "https://recuperacion.example.com:8443"
 SUBJECT = "Restablece tu contraseña | TransPamplona"
 DIAGNOSTIC = "diagnóstico-smtp-privado-sintético"
+SMTP_USER = "usuario-smtp-sintético"
+SMTP_PASSWORD = "clave-smtp-sintética"
 TEST_TOKEN = "recuperación sintética /+%&<\"#="
 
 
@@ -77,6 +81,9 @@ class Store:
     def __init__(self, url):
         self.conninfo = url.render_as_string(hide_password=False)
         self.statements = []
+        self.on_statement = None
+        self.issuance_opened = 0
+        self.issuance_closed = 0
 
     def connect(self):
         return psycopg.connect(self.conninfo, autocommit=True)
@@ -135,9 +142,24 @@ async def store(pg_url, monkeypatch):
     @event.listens_for(engine.sync_engine, "before_cursor_execute")
     def record_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
         db.statements.append(statement)
+        if db.on_statement is not None:
+            db.on_statement(statement)
 
-    # La dependencia real abre y cierra un AsyncSession por solicitud, sin pool compartido.
+    # Restablecimiento e ingreso mantienen la dependencia real por petición.
     monkeypatch.setattr(database, "SessionFactory", async_sessionmaker(engine, expire_on_commit=False, autoflush=False))
+
+    class IssuanceSession(AsyncSession):
+        async def close(self):
+            await super().close()
+            db.issuance_closed += 1
+
+    issuance_factory = async_sessionmaker(engine, class_=IssuanceSession, expire_on_commit=False, autoflush=False)
+
+    def open_issuance_session():
+        db.issuance_opened += 1
+        return issuance_factory()
+
+    monkeypatch.setitem(app.dependency_overrides, get_recovery_session_factory, lambda: open_issuance_session)
     try:
         tables = [Usuario.__table__, TokenRecuperacion.__table__]
         async with engine.begin() as conn:
@@ -157,7 +179,10 @@ class Mailbox:
         self.started = Event()
         self.unblock = Event()
         self.blocking = 0
-        self.fail_first = False
+        self.first_failure = None
+        self.attempt_lock = Lock()
+        self.attempts = []
+        self.closed = []
         self.loop_thread = get_ident()
 
     def transport(self, *, timeout):
@@ -169,7 +194,18 @@ class Mailbox:
 
             def connect(self, host, port):
                 assert (host, port, timeout) == ("smtp.example.com", 2525, 2)
+                snapshot = mailbox.store.tokens()
+                with mailbox.attempt_lock:
+                    self.index = len(mailbox.attempts)
+                    mailbox.attempts.append((self, snapshot))
                 return 220, b"simulated"
+
+            def login(self, user, password):
+                assert (user, password) == (SMTP_USER, SMTP_PASSWORD)
+                if self.index == 0 and isinstance(mailbox.first_failure, smtplib.SMTPAuthenticationError):
+                    mailbox.started.set()
+                    assert mailbox.unblock.wait(10), "SMTP simulado no se desbloqueó"
+                    raise mailbox.first_failure
 
             def send_message(self, message, *, from_addr, to_addrs):
                 assert get_ident() != mailbox.loop_thread
@@ -177,17 +213,16 @@ class Mailbox:
                 assert to_addrs == [str(message["To"])]
                 # Una conexión independiente, abierta en el propio hilo SMTP, debe ver el commit.
                 snapshot = mailbox.store.tokens()
-                first = not mailbox.messages
                 mailbox.messages.append((message, snapshot))
                 mailbox.started.set()
-                if len(mailbox.messages) <= mailbox.blocking:
+                if self.index < mailbox.blocking:
                     assert mailbox.unblock.wait(10), "SMTP simulado no se desbloqueó"
-                if mailbox.fail_first and first:
-                    raise smtplib.SMTPDataError(554, DIAGNOSTIC.encode())
+                if self.index == 0 and mailbox.first_failure is not None:
+                    raise mailbox.first_failure
                 return {}
 
             def close(self):
-                pass
+                mailbox.closed.append(self)
 
         return SMTP()
 
@@ -207,12 +242,15 @@ async def mail(store, monkeypatch):
 @pytest.fixture(autouse=True)
 def isolated_recovery_state(monkeypatch):
     monkeypatch.setattr(service, "_failed_attempts", {})
+    monkeypatch.setattr(recovery_limits, "limits", recovery_limits.RecoveryLimits())
 
 
 class API:
-    def __init__(self, host, sent=None):
+    def __init__(self, host, sent=None, *, before_send=None):
         async def observed(scope, receive, send):
             async def forward(message):
+                if before_send is not None:
+                    await before_send(message)
                 await send(message)
                 if sent is not None:
                     sent(message)
@@ -282,6 +320,7 @@ async def test_rec01_issue_persists_before_smtp_after_response_and_renders_templ
             await asyncio.wait_for(final_sent.wait(), 5)
             assert await asyncio.to_thread(mail.started.wait, 3), "No hubo entrega SMTP después de 202"
             assert not issue.done()  # ASGITransport espera la tarea; el cuerpo ya salió por ASGI.
+            assert store.issuance_opened == store.issuance_closed == 1
             assert events == [(b'{"detail":"Si el correo existe, se gener\xc3\xb3 un enlace de recuperaci\xc3\xb3n"}', False)]
             assert store.tokens() == [(digest(TEST_TOKEN), False)]
         finally:
@@ -311,6 +350,86 @@ async def test_rec01_issue_persists_before_smtp_after_response_and_renders_templ
         assert "30 minutos" in part.get_content()
         assert "ignora este mensaje" in part.get_content().lower()
     assert not any(value in caplog.text for value in (TEST_TOKEN, ADDRESS, url, OLD_PASSWORD))
+
+
+@pytest.mark.parametrize("kind", ["eligible", "missing", "inactive", "google"])
+async def test_t6_complete_body_precedes_postgres_work(store, mail, kind):
+    eligible = kind == "eligible"
+    user = None if kind == "missing" else store.user(active=kind != "inactive", google=kind == "google")
+    if user is not None:
+        store.token(user, TEST_TOKEN)
+    before = store.snapshot()
+    if eligible:
+        # A deferred trigger holds the real COMMIT independently of the user-row lock.
+        store.query("""
+            CREATE FUNCTION hold_recovery_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_advisory_xact_lock(148210); RETURN NEW; END;
+            $$
+        """)
+        store.query("""
+            CREATE CONSTRAINT TRIGGER hold_recovery_commit AFTER INSERT ON token_recuperacion
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_recovery_commit()
+        """)
+
+    events = []
+    first_event = asyncio.Event()
+    finish_send = asyncio.Event()
+
+    def account_sql(statement):
+        events.append(("sql", statement))
+        first_event.set()
+
+    async def before_send(message):
+        if message["type"] == "http.response.body" and not message.get("more_body"):
+            events.append(("pending-body", loads(message["body"])))
+            first_event.set()
+            await finish_send.wait()
+
+    def sent(message):
+        if message["type"] == "http.response.body" and not message.get("more_body"):
+            events.append(("complete-body", loads(message["body"])))
+
+    store.on_statement = account_sql
+    async with API("198.51.100.26", sent, before_send=before_send) as api:
+        pending = None
+        try:
+            with store.connect() as commit_blocker, commit_blocker.transaction():
+                if eligible:
+                    commit_blocker.execute("SELECT pg_advisory_xact_lock(148210)")
+                with store.connect() as row_blocker, row_blocker.transaction():
+                    if user is not None:
+                        row_blocker.execute("SELECT id_usuario FROM usuario WHERE id_usuario = %s FOR UPDATE", (user,))
+                    pending = asyncio.create_task(api.issue())
+                    await asyncio.wait_for(first_event.wait(), 5)
+                    assert [event for event, _ in events] == ["pending-body"], "SQL started before the final ASGI send"
+                    assert events == [("pending-body", ACCEPTED)]
+                    assert store.snapshot() == before and not mail.attempts
+                    assert store.issuance_opened == store.issuance_closed == 0
+                    finish_send.set()
+                    if user is not None:
+                        await store.wait_for_waiters(1)
+                        assert events[:2] == [("pending-body", ACCEPTED), ("complete-body", ACCEPTED)]
+                        assert store.snapshot() == before and not mail.attempts
+                if eligible:
+                    await store.wait_for_waiters(1)
+                    assert not pending.done() and not mail.attempts
+                    assert store.snapshot()[:2] == before[:2]
+        finally:
+            finish_send.set()
+            if pending is not None:
+                response = await asyncio.wait_for(pending, 5)
+            if eligible:
+                store.query("DROP TRIGGER hold_recovery_commit ON token_recuperacion")
+                store.query("DROP FUNCTION hold_recovery_commit()")
+    assert events[:2] == [("pending-body", ACCEPTED), ("complete-body", ACCEPTED)]
+    assert any(event == "sql" for event, _ in events)
+    assert_response(response, 202, ACCEPTED)
+    assert store.issuance_opened == store.issuance_closed == 1
+    if eligible:
+        [(message, snapshot)] = mail.messages
+        assert store.tokens() == snapshot == [(digest(TEST_TOKEN), True), (digest(token_from(message)[0]), False)]
+    else:
+        assert store.snapshot() == before and not mail.attempts
 
 
 @pytest.mark.parametrize("kind", ["nonexistent", "inactive", "google"], ids=["missing", "inactive", "google"])
@@ -352,10 +471,12 @@ async def test_rec03_real_deferred_commit_failure_rolls_back_and_never_sends(sto
                 # PostgreSQL no revierte el avance de una secuencia tras un INSERT fallido al confirmar.
                 assert store.snapshot()[:2] == before[:2]
             else:
-                assert_response(await api.reset(TEST_TOKEN), 503, {
+                response = await api.reset(TEST_TOKEN)
+                assert_response(response, 503, {
                     "code": "base_datos_no_disponible", "detail": "No se pudo restablecer la contraseña.",
                 })
                 assert store.snapshot() == before
+                assert response.headers.get("cache-control") == "no-store"
         assert not mail.messages
         assert not any(value in caplog.text for value in (
             "diagnóstico-commit-privado-sintético", address, TEST_TOKEN, NEW_PASSWORD,
@@ -372,28 +493,55 @@ async def test_rec03_real_deferred_commit_failure_rolls_back_and_never_sends(sto
             assert not mail.messages
 
 
-async def test_rec04_old_smtp_failure_does_not_retry_or_invalidate_newer_mail(store, mail, caplog):
+@pytest.mark.parametrize(("failure", "category"), [
+    pytest.param(TimeoutError(DIAGNOSTIC), "timeout", id="timeout"),
+    pytest.param(smtplib.SMTPAuthenticationError(535, DIAGNOSTIC.encode()), "authentication", id="auth"),
+    pytest.param(smtplib.SMTPRecipientsRefused({"delivery@example.com": (550, DIAGNOSTIC.encode())}),
+                 "rejected", id="recipient"),
+    pytest.param(smtplib.SMTPServerDisconnected(DIAGNOSTIC), "connection", id="disconnect"),
+    pytest.param(smtplib.SMTPDataError(554, DIAGNOSTIC.encode()), "rejected", id="data"),
+])
+async def test_rec04_old_smtp_failure_does_not_retry_or_invalidate_newer_mail(
+    store, mail, monkeypatch, caplog, capsys, failure, category,
+):
     address = "delivery@example.com"
     store.user(address)
+    old, new = "token-sintetico-anterior", "token-sintetico-nuevo"
+    versions = iter((old, new))
+    monkeypatch.setattr(service.secrets, "token_urlsafe", lambda _: next(versions))
+    monkeypatch.setattr(settings, "smtp_user", SMTP_USER)
+    monkeypatch.setattr(settings, "smtp_password", SMTP_PASSWORD)
     mail.blocking = 1
-    mail.fail_first = True
+    mail.first_failure = failure
+    reaches_send = category != "authentication"
     caplog.set_level(logging.INFO)
+
     async with API("198.51.100.4") as api:
         first = asyncio.create_task(api.issue(address))
         try:
             assert await asyncio.to_thread(mail.started.wait, 3)
-            assert_response(await asyncio.wait_for(api.issue(address), 5), 202, ACCEPTED)
-            assert len(mail.messages) == 2
+            assert store.tokens() == [(digest(old), False)]
+            second_response = await asyncio.wait_for(api.issue(address), 5)
+            assert_response(second_response, 202, ACCEPTED)
+            assert [token_from(message)[0] for message, _ in mail.messages] == ([old, new] if reaches_send else [new])
         finally:
             mail.unblock.set()
-            assert_response(await first, 202, ACCEPTED)
-        old, new = [token_from(message)[0] for message, _ in mail.messages]
+            first_response = await first
+        assert_response(first_response, 202, ACCEPTED)
+        assert first_response.content == second_response.content
         assert store.tokens() == [(digest(old), True), (digest(new), False)]
         assert_response(await api.reset(old), 400, INVALID)
         assert_response(await api.reset(new), 200, RESET_DONE)
-    assert len(mail.messages) == 2
-    assert "rejected" in caplog.text
-    assert not any(value in caplog.text for value in (DIAGNOSTIC, address, old, new))
+    assert [snapshot for _, snapshot in mail.attempts] == [
+        [(digest(old), False)], [(digest(old), True), (digest(new), False)],
+    ]
+    assert set(mail.closed) == {client for client, _ in mail.attempts}
+    assert len(mail.closed) == 2 and len(mail.messages) == (2 if reaches_send else 1)
+    assert store.tokens() == [(digest(old), True), (digest(new), True)]
+    assert caplog.text.count(f"Fallo de entrega de recuperación ({category}).") == 1
+    out, err = capsys.readouterr()
+    assert not any(value in text for text in (caplog.text, out, err, first_response.text, second_response.text)
+                   for value in (DIAGNOSTIC, SMTP_USER, SMTP_PASSWORD, address, old, new))
 
 
 async def test_rec05_rec06_reset_commits_changes_across_requests_and_rejects_reuse(store):
@@ -511,6 +659,7 @@ async def test_rec09_disabled_does_not_open_database_invalidate_or_send(store, m
     async with API("198.51.100.9") as api:
         assert_response(await api.issue(address), 202, ACCEPTED)
         assert store.snapshot() == before
+        assert store.issuance_opened == store.issuance_closed == 0
         assert not store.statements and not mail.messages
         # SMTP apagado no bloquea el consumo de un token ya entregado.
         assert_response(await api.reset(TEST_TOKEN), 200, RESET_DONE)
@@ -548,19 +697,22 @@ async def test_rec10_ip_limit_covers_missing_addresses_and_ignores_forwarding_he
     assert len(mail.messages) == 1
 
 
-async def test_rec01_rec10_queue_is_bounded_and_reuses_completed_slots(store, mail):
+@pytest.mark.parametrize("interruption", [OSError, asyncio.CancelledError], ids=["failed-send", "cancelled-send"])
+async def test_rec01_rec10_queue_is_bounded_and_reuses_completed_slots(store, mail, interruption):
     addresses = [f"inflight-{i}@example.com" for i in range(5)]
     for address in [*addresses, "response-aborted@example.com"]:
         store.user(address)
 
-    def disconnected(message):
+    async def disconnected(message):
         if message["type"] == "http.response.body":
-            raise OSError("Conexión ASGI interrumpida")
+            raise interruption("Conexión ASGI interrumpida")
 
-    async with API("198.51.100.19", disconnected) as api:
-        with pytest.raises(OSError, match="Conexión ASGI interrumpida"):
+    before = store.snapshot()
+    async with API("198.51.100.19", before_send=disconnected) as api:
+        with pytest.raises(interruption, match="Conexión ASGI interrumpida"):
             await api.issue("response-aborted@example.com")
-    assert len(store.tokens()) == 1 and not mail.messages
+    assert store.snapshot() == before and not store.statements and not mail.attempts
+    assert store.issuance_opened == store.issuance_closed == 0
 
     mail.blocking = 4
     async with API("198.51.100.20") as api:
@@ -579,6 +731,75 @@ async def test_rec01_rec10_queue_is_bounded_and_reuses_completed_slots(store, ma
                 assert_response(response, 202, ACCEPTED)
         assert_response(await api.issue(addresses[4]), 202, ACCEPTED)
     assert len(mail.messages) == 5
+
+
+async def test_t6_cancelling_smtp_keeps_slot_until_thread_exits(store, mail):
+    addresses = [f"cancel-smtp-{i}@example.com" for i in range(5)]
+    for address in addresses:
+        store.user(address)
+    mail.blocking = 4
+    all_started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    started = mail.started.set
+
+    def record_start():
+        started()
+        if len(mail.messages) >= 4:
+            loop.call_soon_threadsafe(all_started.set)
+
+    mail.started.set = record_start
+    async with API("198.51.100.27") as api:
+        pending = [asyncio.create_task(api.issue(address)) for address in addresses[:4]]
+        try:
+            await asyncio.wait_for(all_started.wait(), 5)
+            pending[0].cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending[0]
+            before = store.snapshot()
+            store.statements.clear()
+            assert_response(await asyncio.wait_for(api.issue(addresses[4]), 2), 202, ACCEPTED)
+            assert store.snapshot() == before and not store.statements and not mail.closed
+        finally:
+            mail.unblock.set()
+            for response in await asyncio.gather(*pending[1:]):
+                assert_response(response, 202, ACCEPTED)
+        assert_response(await api.issue(addresses[4]), 202, ACCEPTED)
+    assert len(mail.attempts) == len(store.tokens()) == 5
+
+
+async def test_t6_no_store_is_limited_to_recovery_responses(store, mail):
+    user = store.user()
+    store.token(user, TEST_TOKEN)
+    before = store.snapshot()
+    async with API("198.51.100.28") as api:
+        invalid_value = {"type": "string_too_short", "loc": ["body", "correo"],
+                         "msg": "String should have at least 3 characters"}
+        for response, code, body in [
+            (await api.issue("x"), 422, {"detail": [invalid_value]}),
+            (await api.reset(TEST_TOKEN, "secreto"), 422, {"detail": [
+                {"type": "string_too_short", "loc": ["body", "password"],
+                 "msg": "String should have at least 8 characters"},
+            ]}),
+            (await api.reset("token-no-existente"), 400, INVALID),
+            (await api.issue("missing-cache@example.com"), 202, ACCEPTED),
+        ]:
+            assert_response(response, code, body)
+            assert response.headers.get("cache-control") == "no-store"
+        assert store.snapshot() == before and not mail.attempts
+        reset = await api.reset(TEST_TOKEN)
+        assert_response(reset, 200, RESET_DONE)
+        assert reset.headers.get("cache-control") == "no-store"
+        assert store.tokens() == [(digest(TEST_TOKEN), True)]
+        for response, code, body in [
+            (await api.client.get(ISSUE), 405, {"detail": "Method Not Allowed"}),
+            (await api.client.post(f"{ISSUE}-inexistente"), 404, {"detail": "Not Found"}),
+            (await api.login(OLD_PASSWORD), 401, BAD_LOGIN),
+        ]:
+            assert_response(response, code, body)
+            assert "cache-control" not in response.headers
+        redirect = await api.client.post(f"{ISSUE}/", json={"correo": ADDRESS})
+        assert redirect.status_code == 307 and not redirect.content
+        assert "cache-control" not in redirect.headers
 
 
 async def test_rec06_token_can_expire_while_consumer_waits_for_user_lock(store, monkeypatch):
@@ -618,3 +839,43 @@ async def test_rec10_full_keyspace_fails_closed_and_expires_at_15_minutes(store,
         elapsed = 900
         assert_response(await target.issue(address), 202, ACCEPTED)
         assert len(mail.messages) == count + 1
+
+
+async def test_t6_limiter_updates_keep_expiry_order_and_state_is_process_local(store, mail, monkeypatch):
+    elapsed = 0
+
+    def new_process_limits():
+        return recovery_limits.RecoveryLimits(clock=lambda: elapsed, max_addresses=2, max_ips=2)
+
+    first_process, second_process = new_process_limits(), new_process_limits()
+    address = "rate-expiry-new@example.com"
+    store.user(address)
+    monkeypatch.setattr(recovery_limits, "limits", first_process)
+    async with API("198.51.100.29") as a, API("198.51.100.30") as b, API("198.51.100.31") as c:
+        assert_response(await a.issue("rate-expiry-earliest@example.com"), 202, ACCEPTED)
+        elapsed = 10
+        assert_response(await b.issue("rate-expiry-later@example.com"), 202, ACCEPTED)
+        elapsed = 20
+        assert_response(await a.issue("rate-expiry-earliest@example.com"), 202, ACCEPTED)
+        elapsed = 899
+        before = store.snapshot()
+        store.statements.clear()
+        assert_response(await c.issue(address), 202, ACCEPTED)
+        assert store.snapshot() == before and not store.statements and not mail.attempts
+        # A different process does not share the saturated keyspace.
+        monkeypatch.setattr(recovery_limits, "limits", second_process)
+        assert_response(await c.issue(address), 202, ACCEPTED)
+        assert len(mail.messages) == 1
+        monkeypatch.setattr(recovery_limits, "limits", first_process)
+        elapsed = 900  # Updating the earliest entry did not move it behind the later one.
+        assert_response(await c.issue(address), 202, ACCEPTED)
+        assert len(mail.messages) == 2
+        elapsed = 901
+        before = store.snapshot()
+        store.statements.clear()
+        assert_response(await a.issue("rate-expiry-earliest@example.com"), 202, ACCEPTED)
+        assert store.snapshot() == before and not store.statements
+        # A fresh instance models restart: even the same process loses prior quota state.
+        monkeypatch.setattr(recovery_limits, "limits", new_process_limits())
+        assert_response(await a.issue("rate-expiry-earliest@example.com"), 202, ACCEPTED)
+        assert store.statements and store.snapshot() == before and len(mail.messages) == 2

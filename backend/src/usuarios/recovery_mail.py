@@ -1,11 +1,14 @@
-"""Entrega posrespuesta sin sesiones ORM ni cola durable, acotada por proceso."""
+"""Emisión y entrega posrespuesta, acotadas por proceso y sin cola durable."""
 
 import logging
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from html import escape
 from threading import BoundedSemaphore, Lock
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
@@ -13,6 +16,9 @@ from starlette.types import Receive, Scope, Send
 
 from compartido.config import settings
 from compartido.correo import EmailDeliveryError, send_email
+from usuarios import service
+
+RecoverySessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 logger = logging.getLogger(__name__)
 SUBJECT = "Restablece tu contraseña | TransPamplona"
@@ -84,16 +90,37 @@ def reserve_delivery() -> DeliverySlot | None:
     return DeliverySlot() if _capacity.acquire(blocking=False) else None
 
 
+async def _issue_and_deliver(
+    slot: DeliverySlot, address: str, origin: str, session_factory: RecoverySessionFactory,
+) -> None:
+    try:
+        # Cerrar la sesión revierte transacciones pendientes, también si se cancela el trabajo.
+        async with session_factory() as session:
+            token = await service.request_password_recovery(session, address)
+            if token is None:
+                return
+            message = render_recovery_mail(origin, address, token, service.RECOVERY_TOKEN_MINUTES)
+            await session.commit()
+    except Exception:
+        logger.warning("No se pudo confirmar la emisión de recuperación.")
+        return
+
+    await run_in_threadpool(slot.send, message)
+
+
 class RecoveryResponse(JSONResponse):
-    def __init__(self, content: dict[str, str], slot: DeliverySlot, message: RecoveryMail) -> None:
-        super().__init__(content, status_code=202, background=BackgroundTask(run_in_threadpool, slot.send, message))
+    def __init__(
+        self, content: dict[str, str], slot: DeliverySlot, address: str, origin: str,
+        session_factory: RecoverySessionFactory,
+    ) -> None:
+        job = BackgroundTask(_issue_and_deliver, slot, address, origin, session_factory)
+        super().__init__(content, status_code=202, background=job)
         self._slot = slot
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            # Starlette envía el último cuerpo antes de ejecutar BackgroundTask.
+            # Starlette espera el último envío ASGI antes de iniciar el trabajo, incluida la sesión.
             await super().__call__(scope, receive, send)
         finally:
-            # Si se abortó antes de arrancar el SMTP, nadie más libera el cupo.
-            # Si ya arrancó, solo su hilo lo libera incluso si el ASGI se cancela.
+            # Si el hilo SMTP ya tomó el cupo, solo él puede liberarlo al terminar.
             self._slot.abandon()

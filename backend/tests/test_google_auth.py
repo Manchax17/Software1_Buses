@@ -1,5 +1,6 @@
 """Contrato HTTP de Google con firma real local y persistencia simulada."""
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from http.cookies import SimpleCookie
@@ -21,6 +22,7 @@ from compartido.database import get_session
 from main import app
 from usuarios import recovery_mail
 from usuarios.models import TokenRecuperacion, Usuario
+from usuarios.router import get_recovery_session_factory
 
 GOOGLE = "/api/usuarios/google"
 LOGIN = f"{GOOGLE}/ingresar"
@@ -36,7 +38,7 @@ ACCEPTED_RECOVERY = {"detail": "Si el correo existe, se generó un enlace de rec
 
 
 @pytest.fixture
-async def http(monkeypatch):
+def engine():
     # Conserva las consultas ORM y las transacciones; no requiere drivers ni servicios externos.
     engine = create_engine("sqlite://")
     metadata = MetaData()
@@ -45,15 +47,24 @@ async def http(monkeypatch):
         next(iter(table.primary_key.columns)).type = Integer()
     metadata.create_all(engine)
     try:
-        with Session(engine, expire_on_commit=False) as db:
-            session = Mock(spec=AsyncSession)
-            for method in ("get", "execute", "add", "flush", "refresh", "commit", "rollback"):
-                getattr(session, method).side_effect = getattr(db, method)
-            monkeypatch.setitem(app.dependency_overrides, get_session, lambda: session)
-            async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
-                yield client, session
+        yield engine
     finally:
         engine.dispose()
+
+
+def _bind_session_mock(session, db):
+    for method in ("get", "execute", "add", "flush", "refresh", "commit", "rollback"):
+        getattr(session, method).side_effect = getattr(db, method)
+
+
+@pytest.fixture
+async def http(engine, monkeypatch):
+    with Session(engine, expire_on_commit=False) as db:
+        session = Mock(spec=AsyncSession)
+        _bind_session_mock(session, db)
+        monkeypatch.setitem(app.dependency_overrides, get_session, lambda: session)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+            yield client, session
 
 
 @pytest.fixture(scope="module")
@@ -332,16 +343,26 @@ async def test_concurrent_provision_does_not_duplicate_or_link(http, provider, s
 
 
 @pytest.fixture
-def recovery_sender(monkeypatch):
+def recovery_job(engine, monkeypatch):
     monkeypatch.setattr(settings, "smtp_enabled", True)
     monkeypatch.setattr(settings, "frontend_url", "https://recuperacion.example.com")
     sender = Mock(spec=recovery_mail.send_email)
     monkeypatch.setattr(recovery_mail, "send_email", sender)
-    return sender
+    issuance = Mock(spec=AsyncSession)
+
+    @asynccontextmanager
+    async def open_issuance_session():
+        with Session(engine, expire_on_commit=False) as db:
+            _bind_session_mock(issuance, db)
+            yield issuance
+
+    monkeypatch.setitem(app.dependency_overrides, get_recovery_session_factory, lambda: open_issuance_session)
+    return sender, issuance
 
 
-async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, provider, recovery_sender):
+async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, provider, recovery_job):
     client, session = http
+    sender, issuance = recovery_job
     sign, _ = provider
     body = assert_token(await google_login(client, sign), name="Cliente Simulado", email=GMAIL)
     user_id = body["usuario"]["id_usuario"]
@@ -355,7 +376,12 @@ async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, 
     await session.commit()
     session.reset_mock()
     assert_response(await client.post("/api/usuarios/recuperar", json={"correo": GMAIL}), 202, ACCEPTED_RECOVERY)
-    recovery_sender.assert_not_called()
+    sender.assert_not_called()
+    issuance.execute.assert_awaited_once()
+    issuance.add.assert_not_called()
+    issuance.flush.assert_not_awaited()
+    issuance.commit.assert_not_awaited()
+    session.execute.assert_not_awaited()
     session.add.assert_not_called()
     session.flush.assert_not_awaited()
     assert_response(await client.post("/api/usuarios/restablecer", json={"token": recovery_value, "password": "clave-simulada"}),
@@ -368,9 +394,10 @@ async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, 
 
 
 async def test_local_registration_password_and_recovery_still_work_without_email_verification(
-    http, monkeypatch, recovery_sender,
+    http, monkeypatch, recovery_job,
 ):
     client, session = http
+    sender, issuance = recovery_job
     monkeypatch.setattr(settings, "environment", "test")
     email = "cliente-local@example.com"
     registered = await client.post("/api/usuarios/registro", json={"nombre": "Cuenta local", "correo": email, "password": "clave-simulada"})
@@ -382,10 +409,13 @@ async def test_local_registration_password_and_recovery_still_work_without_email
     assert assert_token(login, name="Cuenta local", email=email)["usuario"] == user
     session.reset_mock()
     assert_response(await client.post("/api/usuarios/recuperar", json={"correo": email}), 202, ACCEPTED_RECOVERY)
-    session.add.assert_called_once()
-    session.commit.assert_awaited_once()
-    recovery_sender.assert_called_once()
-    delivery = recovery_sender.call_args.kwargs
+    issuance.add.assert_called_once()
+    issuance.commit.assert_awaited_once()
+    session.execute.assert_not_awaited()
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+    sender.assert_called_once()
+    delivery = sender.call_args.kwargs
     assert delivery["to"] == email
     [url] = [line for line in delivery["text"].splitlines() if line.startswith("https://")]
     recovery_value = parse_qs(urlsplit(url).fragment)["token"][0]
