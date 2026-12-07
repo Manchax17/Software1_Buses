@@ -108,6 +108,14 @@ class Settings(BaseSettings):
     smtp_timeout_seconds: int = Field(default=15, ge=1, le=30)
     frontend_url: str | None = None
 
+    wompi_enabled: bool = False
+    wompi_environment: str = "sandbox"
+    wompi_public_key: str = ""
+    wompi_private_key: str = Field(default="", repr=False)
+    wompi_integrity_secret: str = Field(default="", repr=False)
+    wompi_events_secret: str = Field(default="", repr=False)
+    wompi_timeout_seconds: int = Field(default=10, ge=1, le=30)
+
     @model_validator(mode="wrap")
     @classmethod
     def _validate_without_inputs(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
@@ -122,6 +130,7 @@ class Settings(BaseSettings):
             ]
         else:
             config._validate_smtp()
+            config._validate_wompi()
             return config
         raise ValidationError.from_exception_data(cls.__name__, errors, hide_input=True)
 
@@ -150,6 +159,19 @@ class Settings(BaseSettings):
             self.frontend_url = origin
         elif self.smtp_enabled:
             raise _invalid_smtp_setting("frontend_url", "Defina un origen explícito al habilitar SMTP.")
+
+    def _validate_wompi(self) -> None:
+        if self.wompi_environment != "sandbox":
+            raise _invalid_smtp_setting("wompi_environment", "Solo se permite Sandbox.")
+        if self.wompi_enabled:
+            for field, prefix in (("wompi_public_key", "pub_test_"),
+                                  ("wompi_private_key", "prv_test_"),
+                                  ("wompi_integrity_secret", "test_integrity_"),
+                                  ("wompi_events_secret", "test_events_")):
+                if not re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9]+", getattr(self, field)):
+                    raise _invalid_smtp_setting(field, "Se requiere una credencial Sandbox válida.")
+            if self.frontend_url is None:
+                raise _invalid_smtp_setting("frontend_url", "Defina un origen explícito al habilitar Wompi.")
 
     @property
     def async_database_url(self) -> str:
