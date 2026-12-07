@@ -13,13 +13,11 @@ import argparse
 import asyncio
 import sys
 from collections import Counter
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]
 
 from sqlalchemy import or_, select, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
@@ -30,7 +28,6 @@ from compartido.database import SessionFactory, dispose_engine  # noqa: E402
 from compartido.enums import (  # noqa: E402
     EstadoBus,
     EstadoGeneral,
-    EstadoSilla,
     EstadoViaje,
     RolUsuario,
 )
@@ -39,6 +36,10 @@ from compartido.security import hash_password  # noqa: E402
 from compartido.utils import app_timezone, utc_now  # noqa: E402
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje  # noqa: E402
 from despacho.service import _validar_cruces  # noqa: E402
+from seed_operativa import (  # noqa: E402
+    CORREDORES, PREPARACION, SEDE, ficha_bus, ficha_conductor, nueva_ruta,
+    nuevo_bus, numeros_sillas, programacion_dia, rutas_academicas,
+)
 from usuarios.models import Usuario  # noqa: E402
 
 CIUDADES = ["Bucaramanga", "Pamplona", "Cúcuta", "San Gil"]
@@ -83,18 +84,7 @@ async def _get_or_create_bus(session, placa: str, capacidad: int) -> Bus:
     result = await session.execute(select(Bus).where(Bus.placa == placa))
     bus = result.scalar_one_or_none()
     if bus is None:
-        bus = Bus(
-            placa=placa,
-            capacidad=capacidad,
-            estado=EstadoBus.ACTIVO,
-        )
-        for numero in range(1, capacidad + 1):
-            bus.sillas.append(
-                SillaBus(
-                    numero=f"{numero:02d}",
-                    estado=EstadoSilla.HABILITADA,
-                )
-            )
+        bus = nuevo_bus(placa, capacidad)
         session.add(bus)
         await session.flush()
     return bus
@@ -151,14 +141,8 @@ async def seed() -> None:
             )
             ruta = result.scalar_one_or_none()
             if ruta is None:
-                ruta = Ruta(
-                    id_origen=ciudades[origen].id_ciudad,
-                    id_destino=ciudades[destino].id_ciudad,
-                    distancia_km=distancia,
-                    duracion_estimada_min=duracion,
-                    tarifa_base=tarifa,
-                    estado=EstadoGeneral.ACTIVO,
-                )
+                ruta = nueva_ruta(ciudades[origen].id_ciudad, ciudades[destino].id_ciudad,
+                                  distancia, duracion, tarifa)
                 session.add(ruta)
                 await session.flush()
             rutas.append(ruta)
@@ -210,27 +194,6 @@ async def seed() -> None:
     print("Cliente:       cliente@transporte.edu.co / Cliente123*")
 
 
-@dataclass(frozen=True)
-class Corredor:
-    destino: str
-    km: int
-    minutos: int
-    tarifa: int
-    turnos: tuple[tuple[str, str], ...]
-
-
-SEDE = "Pamplona"
-COLOMBIA = ZoneInfo("America/Bogota")
-PREPARACION = timedelta(hours=1)
-CORREDORES = (
-    Corredor("Cúcuta", 75, 120, 30000, (("05:30", "08:30"), ("09:00", "12:00"),
-                                       ("14:00", "17:00"), ("18:00", "21:00"))),
-    Corredor("Bucaramanga", 125, 210, 55000, (("06:30", "11:00"), ("12:00", "16:30"),
-                                             ("17:00", "21:30"))),
-    Corredor("Málaga", 113, 240, 45000, (("13:00", "18:00"),)),
-    Corredor("Chinácota", 49, 90, 22000, (("18:00", "20:30"),)),
-    Corredor("Bogotá", 527, 660, 130000, (("06:00", "19:00"),)),
-)
 DESTINO_INSEGURO = (
     "se requiere PostgreSQL local de desarrollo/pruebas y confirmar su nombre (_dev o _test)."
 )
@@ -253,36 +216,9 @@ def _validar_destino(nombre: str | None) -> None:
         raise ErrorSemilla(DESTINO_INSEGURO)
 
 
-@dataclass(frozen=True)
-class Salida:
-    origen: str
-    destino: str
-    hora: datetime
-    bus: int
-    conductor: int
-
-
 def _programacion():
     for indice_dia in range(31):
-        dia = date(2026, 12, indice_dia + 1)
-        turnos = []
-        turno = 0
-        for corredor in CORREDORES:
-            for ida, regreso in corredor.turnos:
-                bus = (indice_dia % 2) * 10 + turno
-                # Bogotá usa dos conductores: alternan ciudad, con una tercera persona
-                # para que quien llega de madrugada no vuelva a salir ese mismo día.
-                if corredor.destino == "Bogotá":
-                    ida_conductor = (27, 29, 28)[indice_dia % 3]
-                    regreso_conductor = (28, 27, 29)[indice_dia % 3]
-                else:
-                    ida_conductor = regreso_conductor = (indice_dia % 3) * 9 + turno
-                turnos.extend((
-                    Salida(SEDE, corredor.destino, datetime.combine(dia, time.fromisoformat(ida), COLOMBIA), bus, ida_conductor),
-                    Salida(corredor.destino, SEDE, datetime.combine(dia, time.fromisoformat(regreso), COLOMBIA), bus, regreso_conductor),
-                ))
-                turno += 1
-        yield from sorted(turnos, key=lambda salida: salida.hora)
+        yield from programacion_dia(date(2026, 12, indice_dia + 1), indice_dia)
 
 
 async def _recursos(session, resumen):
@@ -294,25 +230,23 @@ async def _recursos(session, resumen):
 
     rutas = {}
     avisos = []
-    for corredor in CORREDORES:
-        for origen, destino in ((SEDE, corredor.destino), (corredor.destino, SEDE)):
-            inicio, fin = ciudades[origen].id_ciudad, ciudades[destino].id_ciudad
-            ruta = await session.scalar(select(Ruta).where(Ruta.id_origen == inicio, Ruta.id_destino == fin))
-            resumen["rutas", "reutilizados" if ruta else "creados"] += 1
-            if ruta is None:
-                ruta = Ruta(id_origen=inicio, id_destino=fin, distancia_km=Decimal(corredor.km),
-                            duracion_estimada_min=corredor.minutos, tarifa_base=Decimal(corredor.tarifa),
-                            estado=EstadoGeneral.ACTIVO)
-                session.add(ruta)
-            elif ruta.estado != EstadoGeneral.ACTIVO:
-                raise ErrorSemilla(f"la ruta {origen} → {destino} está inactiva.")
-            elif (ruta.duracion_estimada_min, ruta.tarifa_base) != (corredor.minutos, corredor.tarifa):
-                avisos.append(f"Ruta {origen} → {destino}: se conservan {ruta.duracion_estimada_min} min y {ruta.tarifa_base} COP.")
-            rutas[origen, destino] = ruta
+    for datos in rutas_academicas():
+        origen, destino = datos.origen, datos.destino
+        inicio, fin = ciudades[origen].id_ciudad, ciudades[destino].id_ciudad
+        ruta = await session.scalar(select(Ruta).where(Ruta.id_origen == inicio, Ruta.id_destino == fin))
+        resumen["rutas", "reutilizados" if ruta else "creados"] += 1
+        if ruta is None:
+            ruta = nueva_ruta(inicio, fin, datos.distancia, datos.minutos, datos.tarifa)
+            session.add(ruta)
+        elif ruta.estado != EstadoGeneral.ACTIVO:
+            raise ErrorSemilla(f"la ruta {origen} → {destino} está inactiva.")
+        elif (ruta.duracion_estimada_min, ruta.tarifa_base) != (datos.minutos, datos.tarifa):
+            avisos.append(f"Ruta {origen} → {destino}: se conservan {ruta.duracion_estimada_min} min y {ruta.tarifa_base} COP.")
+        rutas[origen, destino] = ruta
 
     buses = []
     for i in range(20):
-        placa, capacidad = f"D26-{i + 1:02d}", (19, 30, 40)[i % 3]
+        placa, capacidad = ficha_bus(i)
         bus = await session.scalar(select(Bus).where(Bus.placa == placa))
         resumen["buses", "reutilizados" if bus else "creados"] += 1
         resumen["sillas", "reutilizados" if bus else "creados"] += capacidad
@@ -321,13 +255,13 @@ async def _recursos(session, resumen):
         else:
             numeros = set(await session.scalars(select(SillaBus.numero).where(SillaBus.id_bus == bus.id_bus)))
             if (bus.capacidad != capacidad or bus.estado != EstadoBus.ACTIVO
-                    or numeros != {f"{n:02d}" for n in range(1, capacidad + 1)}):
+                    or numeros != set(numeros_sillas(capacidad))):
                 raise ErrorSemilla(f"el bus {placa} no coincide con la flota de demostración.")
         buses.append(bus)
 
     conductores = []
     for i in range(1, 31):
-        documento, nombre, licencia = f"DEMO-D26-{i:02d}", f"Conductor Demo D26 {i:02d}", f"DEMO-C3-D26-{i:02d}"
+        documento, nombre, licencia = ficha_conductor(i)
         conductor = await session.scalar(select(Conductor).where(Conductor.documento == documento))
         resumen["conductores", "reutilizados" if conductor else "creados"] += 1
         if conductor is None:

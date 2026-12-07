@@ -19,11 +19,14 @@ El archivo [`CODEOWNERS`](CODEOWNERS) de la raíz define quién revisa las modif
 - `backend/tests/`: pruebas de backend, incluidos contratos e integración con PostgreSQL.
 - `frontend/src/`: pantallas, componentes, cliente API y pruebas de frontend.
 - `docker-compose.yml`: PostgreSQL 18 para desarrollo local y un servicio opcional `backend` (perfil `api`).
+- [`compose.seed-demo.yml`](compose.seed-demo.yml): PostgreSQL 18 aislado y API opcional para [la demo académica A–P](docs/seed-demo.md), sin usar la base ni el `.env` de desarrollo.
 - `backend/scripts/`: lanzadores y semillas descritos en **Scripts**.
 
 ## Scripts
 
-Todos se ejecutan desde `backend/` con el entorno virtual ya creado.
+Para `seed_prod.py` y `seed_escenarios.py`, seguí la [guía de la demo aislada y del bootstrap mínimo](docs/seed-demo.md). No los ejecutes con la configuración de la semilla anterior.
+
+Los scripts de esta tabla se ejecutan desde `backend/` con el entorno virtual ya creado.
 
 | Script | Para qué sirve | Lee `.env` | Base de datos |
 |---|---|---|---|
@@ -41,6 +44,7 @@ Requisitos: Docker con Compose, Python 3.12 o posterior y Node.js 20.x desde 20.
 
 | Querés… | Usá | Dónde seguir |
 |---|---|---|
+| Preparar **escenarios A–P** con PostgreSQL 18 aislado | `compose.seed-demo.yml`, con un proyecto y secretos propios | [Demo académica A–P](docs/seed-demo.md) |
 | Probar **Google y los 620 viajes juntos**, sin tocar tu base | `python3 scripts/demo_seed.py` desde `backend/` + `npm run dev` desde `frontend/` | **Demostración rápida con Google y 620 viajes** |
 | Conservar los datos al reiniciar y administrar las migraciones | PostgreSQL de Compose y el backend manual | **PostgreSQL 18** y **Backend** |
 
