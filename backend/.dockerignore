@@ -7,7 +7,13 @@
 !alembic/
 !alembic/**
 !scripts/
-!scripts/docker_entrypoint.py
+!scripts/seed_prod.py
+!scripts/seed_operativa.py
+!scripts/seed_guard.py
+!scripts/seed_escenarios.py
+!scripts/seed_escenario_control.py
+!scripts/seed_escenario_datos.py
+!scripts/seed_escenario_manifiesto.py
 **/.env
 **/.env.*
 **/__pycache__

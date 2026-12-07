@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: transporte_demo
+      POSTGRES_USER: seed_demo
+      POSTGRES_PASSWORD: "${SEED_DEMO_DB_PASSWORD:?Genera un secreto URL-safe para SEED_DEMO_DB_PASSWORD}"
+    volumes:
+      - seed_demo_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    profiles: [api]
+    build:
+      context: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://seed_demo:${SEED_DEMO_DB_PASSWORD:?Genera un secreto URL-safe para SEED_DEMO_DB_PASSWORD}@postgres:5432/transporte_demo"
+      DATABASE_HOST: postgres
+      ENVIRONMENT: test
+      SCHEDULER_ENABLED: "false"
+      SEED_DB_MODE: academica
+      SEED_DB_HOST: postgres
+      SEED_DB_NAME: transporte_demo
+      JWT_SECRET: "${SEED_DEMO_JWT_SECRET:?Genera un secreto independiente para SEED_DEMO_JWT_SECRET}"
+    ports:
+      - "127.0.0.1:${SEED_DEMO_API_PORT:-8003}:8003"
+
+volumes:
+  seed_demo_data:
