@@ -1,9 +1,11 @@
 """Contrato HTTP de Google con firma real local y persistencia simulada."""
 
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from http.cookies import SimpleCookie
 from time import time
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
@@ -17,6 +19,7 @@ from compartido import security
 from compartido.config import Settings, settings
 from compartido.database import get_session
 from main import app
+from usuarios import recovery_mail
 from usuarios.models import TokenRecuperacion, Usuario
 
 GOOGLE = "/api/usuarios/google"
@@ -328,15 +331,22 @@ async def test_concurrent_provision_does_not_duplicate_or_link(http, provider, s
     session.commit.assert_not_awaited()
 
 
-async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, provider):
+@pytest.fixture
+def recovery_sender(monkeypatch):
+    monkeypatch.setattr(settings, "smtp_enabled", True)
+    monkeypatch.setattr(settings, "frontend_url", "https://recuperacion.example.com")
+    sender = Mock(spec=recovery_mail.send_email)
+    monkeypatch.setattr(recovery_mail, "send_email", sender)
+    return sender
+
+
+async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, provider, recovery_sender):
     client, session = http
     sign, _ = provider
     body = assert_token(await google_login(client, sign), name="Cliente Simulado", email=GMAIL)
     user_id = body["usuario"]["id_usuario"]
     # Un token de recuperación preexistente no debe convertir la cuenta a contraseña local.
     recovery_value = "token-simulado-de-recuperacion"
-    from hashlib import sha256
-
     previous = TokenRecuperacion(
         id_usuario=user_id, token_hash=sha256(recovery_value.encode()).hexdigest(),
         fecha_expiracion=datetime.now(UTC) + timedelta(minutes=10),
@@ -345,6 +355,7 @@ async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, 
     await session.commit()
     session.reset_mock()
     assert_response(await client.post("/api/usuarios/recuperar", json={"correo": GMAIL}), 202, ACCEPTED_RECOVERY)
+    recovery_sender.assert_not_called()
     session.add.assert_not_called()
     session.flush.assert_not_awaited()
     assert_response(await client.post("/api/usuarios/restablecer", json={"token": recovery_value, "password": "clave-simulada"}),
@@ -356,7 +367,9 @@ async def test_google_only_cannot_sign_in_or_gain_a_password_via_recovery(http, 
                     401, {"code": "no_autenticado", "detail": "Credenciales inválidas."})
 
 
-async def test_local_registration_password_and_recovery_still_work_without_email_verification(http, monkeypatch):
+async def test_local_registration_password_and_recovery_still_work_without_email_verification(
+    http, monkeypatch, recovery_sender,
+):
     client, session = http
     monkeypatch.setattr(settings, "environment", "test")
     email = "cliente-local@example.com"
@@ -367,10 +380,18 @@ async def test_local_registration_password_and_recovery_still_work_without_email
                     "estado": "ACTIVO", "rol": "CLIENTE"}
     login = await client.post("/api/usuarios/ingresar", json={"correo": email, "password": "clave-simulada"})
     assert assert_token(login, name="Cuenta local", email=email)["usuario"] == user
-    monkeypatch.setattr("usuarios.service.secrets.token_urlsafe", lambda _: "token-local-simulado")
+    session.reset_mock()
     assert_response(await client.post("/api/usuarios/recuperar", json={"correo": email}), 202, ACCEPTED_RECOVERY)
-    session.add.assert_called()
-    reset = await client.post("/api/usuarios/restablecer", json={"token": "token-local-simulado", "password": "nueva-clave-simulada"})
+    session.add.assert_called_once()
+    session.commit.assert_awaited_once()
+    recovery_sender.assert_called_once()
+    delivery = recovery_sender.call_args.kwargs
+    assert delivery["to"] == email
+    [url] = [line for line in delivery["text"].splitlines() if line.startswith("https://")]
+    recovery_value = parse_qs(urlsplit(url).fragment)["token"][0]
+    session.reset_mock()
+    reset = await client.post("/api/usuarios/restablecer", json={"token": recovery_value, "password": "nueva-clave-simulada"})
     assert_response(reset, 200, {"detail": "Contraseña actualizada"})
+    session.commit.assert_awaited_once()
     login = await client.post("/api/usuarios/ingresar", json={"correo": email, "password": "nueva-clave-simulada"})
     assert assert_token(login, name="Cuenta local", email=email)["usuario"] == user

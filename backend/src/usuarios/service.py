@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from compartido import security
 from compartido.enums import RolUsuario
@@ -150,14 +151,18 @@ async def _provision_google_user(
 
 
 # ------------------------------------------------------------ recuperación
-async def request_password_recovery(
-    session: AsyncSession, data: RecuperarRequest
-) -> str | None:
-    """Devuelve un token solo para cuentas activas con contraseña local.
+def recovery_address(data: RecuperarRequest) -> str:
+    return _normalize(data.correo)
 
-    El router debe responder igual en ambos casos (respuesta indistinguible)."""
-    user = await repository.get_user_by_email(session, data.correo)
-    if user is None or user.password_hash is None or not _is_active(user):
+
+def _can_recover(user: Usuario) -> bool:
+    return user.google_sub is None and user.password_hash is not None and _is_active(user)
+
+
+async def request_password_recovery(session: AsyncSession, correo: str) -> str | None:
+    """Prepara la emisión; solo el llamador confirma y decide si entrega el correo."""
+    user = await repository.lock_recovery_user_by_email(session, correo)
+    if user is None or not _can_recover(user):
         return None
 
     now = _now()
@@ -169,6 +174,7 @@ async def request_password_recovery(
         TokenRecuperacion(
             id_usuario=user.id_usuario,
             token_hash=_hash_token(token),
+            creado_en=now,
             fecha_expiracion=now + timedelta(minutes=RECOVERY_TOKEN_MINUTES),
         ),
     )
@@ -176,17 +182,28 @@ async def request_password_recovery(
 
 
 async def reset_password(session: AsyncSession, data: RestablecerRequest) -> None:
+    try:
+        token_hash = _hash_token(data.token)
+    except UnicodeError:
+        raise DomainError("Token inválido o expirado.") from None
+    user_id = await repository.get_recovery_user_id(session, token_hash)
+    if user_id is None:
+        raise DomainError("Token inválido o expirado.")
+
+    user = await repository.lock_recovery_user_by_id(session, user_id)
+    if user is None or not _can_recover(user):
+        raise DomainError("Token inválido o expirado.")
+
     now = _now()
-    token = await repository.get_recovery_token(session, _hash_token(data.token), now)
-    if token is None:
+    if await repository.get_recovery_token(session, user_id, token_hash, now) is None:
         raise DomainError("Token inválido o expirado.")
 
-    user = await repository.get_user_by_id(session, token.id_usuario)
-    if user is None or user.password_hash is None:
-        raise DomainError("Token inválido o expirado.")
-
-    user.password_hash = security.hash_password(data.password)
-    token.usado = True                                   # un solo uso
-    await repository.invalidate_user_tokens(session, user.id_usuario, now)
-    _failed_attempts.pop(_normalize(user.correo), None)  # desbloquea la cuenta
-    await session.flush()                                # misma transacción
+    correo = _normalize(user.correo)
+    try:
+        user.password_hash = await run_in_threadpool(security.hash_password, data.password)
+    except ValueError:
+        raise DomainError("Contraseña inválida.") from None
+    # Consume el token validado y cualquier otro aún vigente bajo el mismo lock.
+    await repository.invalidate_user_tokens(session, user_id, now)
+    await session.commit()
+    _failed_attempts.pop(correo, None)  # desbloquea solo tras confirmación durable

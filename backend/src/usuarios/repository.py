@@ -8,6 +8,7 @@ from datetime import datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from usuarios.models import TokenRecuperacion, Usuario
 
@@ -45,16 +46,40 @@ async def add_recovery_token(
     return token
 
 
+async def lock_recovery_user_by_email(session: AsyncSession, correo: str) -> Usuario | None:
+    return await _lock_recovery_user(session, func.lower(Usuario.correo) == correo)
+
+
+async def lock_recovery_user_by_id(session: AsyncSession, user_id: int) -> Usuario | None:
+    return await _lock_recovery_user(session, Usuario.id_usuario == user_id)
+
+
+async def _lock_recovery_user(session: AsyncSession, condition: ColumnElement[bool]) -> Usuario | None:
+    result = await session.execute(
+        select(Usuario).where(condition).with_for_update().execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_recovery_user_id(session: AsyncSession, token_hash: str) -> int | None:
+    """Identifica la fila a bloquear sin leer la vigencia o bloquear el token."""
+    result = await session.execute(
+        select(TokenRecuperacion.id_usuario).where(TokenRecuperacion.token_hash == token_hash)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_recovery_token(
-    session: AsyncSession, token_hash: str, now: datetime
+    session: AsyncSession, user_id: int, token_hash: str, now: datetime
 ) -> TokenRecuperacion | None:
-    """Solo devuelve tokens NO usados y NO vencidos."""
+    """Relee el token NO usado y NO vencido, con la fila del usuario ya bloqueada."""
     result = await session.execute(
         select(TokenRecuperacion).where(
+            TokenRecuperacion.id_usuario == user_id,
             TokenRecuperacion.token_hash == token_hash,
             TokenRecuperacion.usado.is_(False),
             TokenRecuperacion.fecha_expiracion > now,
-        )
+        ).execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
