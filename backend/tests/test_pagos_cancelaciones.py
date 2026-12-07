@@ -43,6 +43,10 @@ class FakeSession:
     def add(self, obj: object) -> None:
         self.added.append(obj)
 
+    async def scalar(self, statement):
+        # Existing simulator tests exercise purchases without a Wompi intent.
+        return None
+
     async def flush(self) -> None:
         for obj in self.added:
             if isinstance(obj, Pago) and obj.id_pago is None:

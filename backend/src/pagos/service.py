@@ -7,6 +7,7 @@ import asyncio
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,7 @@ from compartido.utils import utc_now
 from pagos import repository
 from pagos.models import DatosPSE, DatosTarjeta, Pago, TransaccionPago
 from pagos.schemas import PagoOut, PagoSimuladoRequest
+from pagos.wompi_models import WompiIntento
 from usuarios.models import Usuario
 from ventas.models import Compra, ReservaSilla, Tiquete
 
@@ -167,6 +169,12 @@ async def pagar_simulado(
 
         if compra.id_usuario != user.id_usuario:
             raise PermissionError("No tienes permiso para pagar esta compra")
+
+        # La compra sigue bloqueada: el inicio Wompi usa el mismo bloqueo.
+        if await session.scalar(select(WompiIntento.id_intento).where(
+            WompiIntento.id_compra == compra.id_compra
+        ).limit(1)) is not None:
+            raise ConflictError("La compra fue iniciada mediante Wompi")
 
         pago = await repository.get_pago_por_compra(session, compra.id_compra)
         # La compra tiene un único pago. Si ya fue aprobado o rechazado, la
