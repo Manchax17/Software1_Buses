@@ -72,6 +72,58 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+it("aplica no-referrer en ambos formularios de recuperación y lo retira al salir", async () => {
+  const storageWrites = vi.spyOn(Storage.prototype, "setItem");
+  const referrerPolicies = () => document.head.querySelectorAll('meta[name="referrer"]');
+  const expectRecoveryPolicy = () => {
+    const policies = referrerPolicies();
+    expect(policies).toHaveLength(1);
+    expect(policies[0]).toHaveAttribute("content", "no-referrer");
+  };
+
+  const view = renderRecovery("/registro");
+  await screen.findByRole("heading", { name: "Crea tu cuenta" });
+  expect(referrerPolicies()).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Ir a recuperación" }));
+  await screen.findByRole("heading", { name: "Recupera tu contraseña" });
+  expectRecoveryPolicy();
+  fireEvent.click(screen.getByRole("button", { name: "Ya tengo un token" }));
+  expect(screen.getByRole("heading", { name: "Define una nueva contraseña" })).toBeInTheDocument();
+  expectRecoveryPolicy();
+  fireEvent.click(screen.getByRole("button", { name: "Volver a solicitar un token" }));
+  expectRecoveryPolicy();
+
+  expect(fetchMock).not.toHaveBeenCalled();
+  let policiesAtLoginRequest: number | undefined;
+  fetchMock.mockImplementationOnce(async () => {
+    policiesAtLoginRequest = referrerPolicies().length;
+    return new Response(null, { status: 503 });
+  });
+  fireEvent.click(screen.getByRole("link", { name: "Volver a iniciar sesión" }));
+  expect(await screen.findByText("Google no está configurado en este entorno. Puedes ingresar con tu correo y contraseña.")).toHaveAttribute("role", "status");
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/usuarios/google/desafio", {
+    cache: "no-store",
+    credentials: "same-origin",
+    method: "GET",
+    mode: "same-origin",
+    redirect: "error",
+    signal: expect.any(AbortSignal),
+  });
+  expect(policiesAtLoginRequest).toBe(0);
+  expect(referrerPolicies()).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Atrás del navegador" }));
+  await screen.findByRole("heading", { name: "Recupera tu contraseña" });
+  expectRecoveryPolicy();
+  view.unmount();
+  expect(referrerPolicies()).toHaveLength(0);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(storageWrites).not.toHaveBeenCalled();
+  expect(localStorage).toHaveLength(0);
+  expect(sessionStorage).toHaveLength(0);
+});
+
 it("abre el enlace de correo, reemplaza su historial y envía el token decodificado una vez", async () => {
   const storageWrites = vi.spyOn(Storage.prototype, "setItem");
   fetchMock.mockResolvedValueOnce(Response.json({ detail: "Contraseña actualizada" }));
@@ -82,6 +134,7 @@ it("abre el enlace de correo, reemplaza su historial y envía el token decodific
   await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/recuperar?origen=correo"));
   expect(screen.getByTestId("navigation").textContent).toBe("REPLACE");
   expect(screen.getByTestId("location-state").textContent).toBe("null");
+  expect(document.head.querySelector('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
   expect(fetchMock).not.toHaveBeenCalled();
 
   submitNewPassword();

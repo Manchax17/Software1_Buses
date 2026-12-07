@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
@@ -71,6 +71,19 @@ export function RecoverPage() {
     defaultValues: emptyReset,
   });
   const { reset } = resetForm;
+
+  useLayoutEffect(() => {
+    const previous = document.head.querySelector<HTMLMetaElement>('meta[name="referrer"]');
+    const referrer = document.createElement("meta");
+    referrer.name = "referrer";
+    referrer.content = "no-referrer";
+    document.head.append(referrer);
+    return () => {
+      // Removing the tag alone can leave the policy active in the same SPA document.
+      referrer.content = previous?.content || "strict-origin-when-cross-origin";
+      referrer.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!hash.startsWith(tokenFragmentPrefix)) return;
