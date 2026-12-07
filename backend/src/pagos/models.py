@@ -132,3 +132,7 @@ class TransaccionPago(Base):
     )
 
     pago: Mapped[Pago] = relationship(back_populates="transacciones")
+
+
+# El registro central importa pagos.models para construir la metadata de Alembic.
+from pagos import wompi_models as wompi_models  # noqa: E402,F401

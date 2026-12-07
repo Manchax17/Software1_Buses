@@ -20,7 +20,7 @@ from sqlalchemy import CheckConstraint
 from helpers import BACKEND_DIR, PostgresContainer, run_alembic
 from usuarios.models import Usuario
 
-TABLAS = 17
+TABLAS = 21
 
 
 REVISION_0002 = "0002_contratos_equipo"
@@ -307,7 +307,7 @@ def test_0004_conserva_cuentas_locales_y_protege_la_identidad_google(postgres_ur
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute("INSERT INTO usuario (nombre, correo, password_hash) VALUES ('Local', 'local@example.com', 'hash')")
         local = conn.execute("SELECT * FROM usuario").fetchone()
-        run_alembic(async_url, "upgrade head")
+        run_alembic(async_url, f"upgrade {REVISION_0004}")
         assert _snapshot(conn)[0] == [(REVISION_0004,)]
         assert conn.execute("SELECT * FROM usuario").fetchone() == (*local, None)
         # 0004 y el modelo aplican el convenio ck_<tabla>_<nombre> al mismo
