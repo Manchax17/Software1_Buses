@@ -199,6 +199,10 @@ npm run dev
 
 El proxy de Vite dirige `/api` al backend local. Si cambias su puerto, ajusta `VITE_PROXY_TARGET` y, si corresponde, `VITE_API_DOCS_URL`; usa `VITE_API_URL=/api` para seguir pasando por el proxy.
 
+### Correo opcional de recuperación
+
+El envío viene apagado (`SMTP_ENABLED=false`). Para activarlo solo en una prueba con datos ficticios y un capturador local, sigue la [guía de SMTP y recuperación](docs/smtp-recovery.md). La guía separa la prueba local de la preparación de un futuro despliegue con Amazon SES.
+
 ### Inicio de sesión opcional con Google
 
 1. En Google Cloud (Google Auth Platform → Clientes), crea un ID de cliente OAuth de tipo **Aplicación web**. Añade `http://localhost:5173` a **Orígenes autorizados de JavaScript** (sin ruta). Usa ese mismo origen al abrir el portal. Si la app de Google está en modo de prueba, añade allí las cuentas que probarán el ingreso.
@@ -215,7 +219,7 @@ El prefijo predeterminado es `/api` y la referencia vigente de cada contrato es 
 
 - `GET /salud` comprueba la conexión con PostgreSQL.
 - `POST /usuarios/registro`, `POST /usuarios/ingresar` y `GET /usuarios/yo` cubren el alta y la sesión con correo y contraseña.
-- `POST /usuarios/recuperar` y `POST /usuarios/restablecer` emiten y consumen un token de recuperación de un solo uso. En `ENVIRONMENT=local` el token se escribe solo en el log del servidor: el envío por correo todavía no está implementado.
+- `POST /usuarios/recuperar` devuelve un `202` genérico para solicitudes válidas; no confirma que se haya enviado un correo. Con SMTP habilitado, las cuentas aptas pueden recibir un enlace de un solo uso que vence en 30 minutos. `POST /usuarios/restablecer` consume el token; no se imprime en los logs.
 - El ingreso con Google usa `GET /usuarios/google/desafio` y `POST /usuarios/google/ingresar`.
 - Catálogo, programación de viajes, ventas, pagos simulados y cancelaciones tienen sus propias rutas; las que aún no están implementadas responden `501` con `{"code": "pendiente"}`.
 
@@ -262,4 +266,4 @@ Las pruebas marcadas `integration` levantan su propio PostgreSQL 18 con testcont
 
 ## Alcance
 
-Este repositorio es una base de implementación académica, no un sistema de venta operativo: los pagos son simulados y no hay pasarela real, envío de correo ni despliegue productivo. Las reglas de negocio pendientes (límites de compra, reservas de diez minutos, política de reembolso y espera máxima de la pasarela) están descritas en la [guía del equipo](GUIA_EQUIPO.md).
+Este repositorio es una base de implementación académica, no un sistema de venta operativo: los pagos son simulados, no hay pasarela real y esta integración de correo no incluye un despliegue productivo. Las reglas de negocio pendientes (límites de compra, reservas de diez minutos, política de reembolso y espera máxima de la pasarela) están descritas en la [guía del equipo](GUIA_EQUIPO.md).
