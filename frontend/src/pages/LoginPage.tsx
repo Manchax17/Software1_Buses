@@ -9,6 +9,8 @@ import { EyeIcon, EyeOffIcon, LockIcon, MailIcon } from "../components/Icons";
 import { api } from "../lib/api";
 import type { TokenResponse } from "../lib/types";
 import { useAuth } from "../lib/auth";
+import GoogleButton from "../components/GoogleButton";
+
 
 const loginSchema = z.object({
   correo: z.email("Ingrese un correo válido"),
@@ -41,6 +43,11 @@ export function LoginPage() {
   const mutation = useMutation({
     mutationFn: (data: LoginForm) => api.login(data.correo, data.password),
     onSuccess: startSession,
+  });
+
+  const googleMutation = useMutation({
+  mutationFn: (idToken: string) => api.loginGoogle(idToken),
+  onSuccess: startSession,
   });
 
   return (
@@ -139,6 +146,23 @@ export function LoginPage() {
           {mutation.isPending ? "Ingresando…" : "Ingresar"}
         </button>
       </form>
+
+      <div className="mt-6 flex flex-col items-center gap-3">
+        <p className="text-sm text-slate-500">O continúa con Google</p>
+
+        <GoogleButton
+          text="continue_with"
+          onCredential={(idToken) => googleMutation.mutate(idToken)}
+        />
+
+        {googleMutation.isError && (
+          <p className="text-sm font-medium text-red-700">
+            {googleMutation.error instanceof Error
+              ? googleMutation.error.message
+              : "No fue posible iniciar sesión con Google"}
+          </p>
+        )}
+      </div>
 
       <div className="mt-8 border-t border-line pt-6 text-center text-sm text-slate-600">
         ¿No tienes cuenta?{" "}

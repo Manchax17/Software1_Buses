@@ -1,15 +1,17 @@
 """Acceso a datos de usuarios.
 
 Responsable: Juan Sebastián. Solo consultas; ninguna regla de negocio.
-Ninguna función hace commit: usan flush para no cerrar la transacción.
+Ninguna función hace commit: el commit lo controla el servicio (get_session
+no lo hace por su cuenta).
 """
 
 from datetime import datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from usuarios.models import TokenRecuperacion, Usuario
+from usuarios.models import Sesion, TokenRecuperacion, Usuario
+
 
 async def get_user_by_email(session: AsyncSession, correo: str) -> Usuario | None:
     """Busca por correo normalizado (sin espacios y en minúsculas)."""
@@ -26,7 +28,7 @@ async def get_user_by_id(session: AsyncSession, user_id: int) -> Usuario | None:
 
 async def add_user(session: AsyncSession, user: Usuario) -> Usuario:
     session.add(user)
-    await session.flush()      # asigna id_usuario sin cerrar la transacción
+    await session.flush()  # asigna id_usuario sin cerrar la transacción
     await session.refresh(user)
     return user
 
@@ -66,3 +68,33 @@ async def invalidate_user_tokens(
         )
         .values(usado=True)
     )
+
+
+# ------------------------------------------------------------ sesiones
+async def add_session(session: AsyncSession, sesion: Sesion) -> Sesion:
+    session.add(sesion)
+    await session.flush()
+    return sesion
+
+
+async def close_session(session: AsyncSession, session_id: str, user_id: int) -> None:
+    """Cierra una sesión concreta del usuario (logout)."""
+    await session.execute(
+        update(Sesion)
+        .where(Sesion.id_sesion == session_id, Sesion.id_usuario == user_id)
+        .values(activa=False)
+    )
+
+
+async def close_user_sessions(session: AsyncSession, user_id: int) -> None:
+    """Cierra todas las sesiones activas del usuario (p. ej. al cambiar la contraseña)."""
+    await session.execute(
+        update(Sesion)
+        .where(Sesion.id_usuario == user_id, Sesion.activa.is_(True))
+        .values(activa=False)
+    )
+
+
+async def purge_expired_sessions(session: AsyncSession, now: datetime) -> None:
+    """GestorSesiones.purgarExpiradas: borra sesiones vencidas."""
+    await session.execute(delete(Sesion).where(Sesion.fecha_expiracion < now))

@@ -28,6 +28,16 @@ class UsuarioOut(BaseModel):
     estado: EstadoGeneral
 
 
+class UsuarioUpdate(BaseModel):
+    """Campos editables del perfil (PATCH: todos opcionales)."""
+
+    nombre: str | None = Field(default=None, min_length=2, max_length=120)
+
+
+class GoogleLoginRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=4096)
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

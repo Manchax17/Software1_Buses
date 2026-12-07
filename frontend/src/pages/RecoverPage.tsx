@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 
 import {
@@ -36,7 +36,12 @@ type RecoverForm = z.infer<typeof recoverSchema>;
 type ResetForm = z.infer<typeof resetSchema>;
 
 export function RecoverPage() {
-  const [mode, setMode] = useState<"solicitar" | "restablecer">("solicitar");
+  const [searchParams] = useSearchParams();
+  const tokenFromUrl = searchParams.get("token") ?? "";
+
+  const [mode, setMode] = useState<"solicitar" | "restablecer">(
+    tokenFromUrl ? "restablecer" : "solicitar"
+  );
 
   const recoverForm = useForm<RecoverForm>({
     resolver: zodResolver(recoverSchema),
@@ -45,7 +50,11 @@ export function RecoverPage() {
 
   const resetForm = useForm<ResetForm>({
     resolver: zodResolver(resetSchema),
-    defaultValues: { token: "", password: "", confirmar: "" },
+    defaultValues:  {
+  token: tokenFromUrl,
+  password: "",
+  confirmar: "",
+},
   });
 
   const recoverMutation = useMutation({

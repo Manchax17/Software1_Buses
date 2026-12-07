@@ -20,7 +20,7 @@ type AuthContextValue = {
   verificationPending: boolean;
   isAdmin: boolean;
   login: (token: string, user: Usuario) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -84,13 +84,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(nextUser);
   }, []);
 
-  const logout = useCallback(() => {
-    setVerificationPending(false);
+
+const logout = useCallback(async () => {
+  setVerificationPending(false);
+
+  try {
+    await api.logout();
+  } catch (error) {
+    console.error("Error al cerrar sesión en el servidor:", error);
+  } finally {
     setStoredToken(null);
     localStorage.removeItem(USER_KEY);
     setToken(null);
     setUser(null);
-  }, []);
+  }
+}, []);
+
 
   const value = useMemo<AuthContextValue>(
     () => ({

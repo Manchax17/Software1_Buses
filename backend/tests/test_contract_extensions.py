@@ -39,8 +39,7 @@ async def test_rutas_fuera_del_diagrama_no_existen(method, path, http):
     ("method", "path", "body", "module"),
     [
         ("GET", "/api/ciudades?solo_activas=false", None, "despacho"),
-        ("POST", "/api/usuarios/ingresar", {"correo": "ana@example.com", "password": "ejemplo"},
-         "usuarios"),
+
     ],
 )
 async def test_contratos_legados_pendientes(method, path, body, module, http):

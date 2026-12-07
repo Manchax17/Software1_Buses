@@ -165,6 +165,16 @@ export const api = {
       body: { token, password },
     }),
 
+    loginGoogle: (idToken: string) =>
+    request<TokenResponse>("/usuarios/google", {
+      method: "POST",
+      body: { id_token: idToken },
+    }),
+  logout: () =>
+    request<{ detail: string }>("/usuarios/salir", { method: "POST", auth: true }),
+  updateMe: (data: { nombre: string }) =>
+    request<Usuario>("/usuarios/yo", { method: "PATCH", body: data, auth: true }),
+
   // Ventas
   createCompra: (data: {
     id_viaje: number;

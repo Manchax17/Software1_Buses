@@ -38,10 +38,9 @@ def session():
 @pytest.mark.parametrize(
     ("modulo", "metodo", "ruta", "datos"),
     [
-        (
-            "usuarios", "POST", "/api/usuarios/ingresar",
-            {"correo": "ana@example.com", "password": "Ejemplo123"},
-        ),
+
+
+
         ("despacho", "GET", "/api/ciudades", None),
         ("ventas", "GET", "/api/compras/1", None),
         ("pagos", "GET", "/api/pagos/1", None),
@@ -61,14 +60,14 @@ async def test_rutas_de_negocio_devuelven_501(modulo, metodo, ruta, datos, sessi
 @pytest.mark.parametrize(
     ("operacion", "parametros"),
     [
-        (usuarios_repo.get_user_by_email, ("ana@example.com",)),
+
         (despacho_repo.list_ciudades, ()),
         (ventas_repo.get_compra, (1,)),
         (pagos_repo.get_pago_por_compra, (1,)),
         (cancelaciones_repo.get_cancelacion, (1,)),
         (expire_reservations, ()),
     ],
-    ids=["usuarios", "despacho", "ventas", "pagos", "cancelaciones", "expiracion"],
+    ids=["despacho", "ventas", "pagos", "cancelaciones", "expiracion"],
 )
 async def test_operaciones_pendientes_no_acceden_a_la_sesion(operacion, parametros, session):
     with pytest.raises(PendingFeatureError):

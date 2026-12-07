@@ -2,21 +2,24 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from compartido.auth import CurrentUser
+from compartido.auth import CurrentUser, TokenPayload
 from compartido.config import settings
 from compartido.database import get_session
 from compartido.schemas import MessageResponse
 from usuarios import service
+from usuarios.mailer import send_recovery_email
 from usuarios.schemas import (
+    GoogleLoginRequest,
     RecuperarRequest,
     RestablecerRequest,
     TokenResponse,
     UsuarioCreate,
     UsuarioLogin,
     UsuarioOut,
+    UsuarioUpdate,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,9 +52,47 @@ async def ingresar(
     return TokenResponse(access_token=token, usuario=UsuarioOut.model_validate(user))
 
 
+@legacy_router.post(
+    "/google",
+    response_model=TokenResponse,
+    summary="Iniciar sesión o registrarse con Google (id_token)",
+)
+async def ingresar_google(
+    data: GoogleLoginRequest, session: AsyncSession = Depends(get_session)
+) -> TokenResponse:
+    token, user = await service.authenticate_google(session, data.id_token)
+    return TokenResponse(access_token=token, usuario=UsuarioOut.model_validate(user))
+
+
+@legacy_router.post(
+    "/salir",
+    response_model=MessageResponse,
+    summary="Cerrar la sesión actual (invalida el token)",
+)
+async def salir(
+    payload: TokenPayload,
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> MessageResponse:
+    await service.logout(session, payload.get("sid"), user.id_usuario)
+    return MessageResponse(detail="Sesión cerrada")
+
+
 @legacy_router.get("/yo", response_model=UsuarioOut, summary="Datos del usuario autenticado")
 async def yo(user: CurrentUser) -> UsuarioOut:
     return UsuarioOut.model_validate(user)
+
+
+@legacy_router.patch(
+    "/yo", response_model=UsuarioOut, summary="Actualizar el perfil del usuario autenticado"
+)
+async def actualizar_yo(
+    data: UsuarioUpdate,
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> UsuarioOut:
+    updated = await service.update_profile(session, user, data)
+    return UsuarioOut.model_validate(updated)
 
 
 @legacy_router.post(
@@ -61,15 +102,19 @@ async def yo(user: CurrentUser) -> UsuarioOut:
     summary="Solicitar recuperación de contraseña",
 )
 async def recuperar(
-    data: RecuperarRequest, session: AsyncSession = Depends(get_session)
+    data: RecuperarRequest,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
 ) -> MessageResponse:
     token = await service.request_password_recovery(session, data)
-    if token is not None and settings.environment == "local":
-        # Solo en desarrollo y solo en el log del servidor. El envío real por
-        # SMTP está pendiente; nunca se devuelve el token en la respuesta.
-        logger.info(
-            "Token de recuperación de desarrollo para %s: %s", data.correo, token
-        )
+    if token is not None:
+        # En segundo plano: la respuesta tarda igual exista o no el correo.
+        background.add_task(send_recovery_email, data.correo, token)
+        if settings.environment == "local":
+            # Solo en desarrollo y solo en el log del servidor; nunca en la respuesta.
+            logger.info(
+                "Token de recuperación de desarrollo para %s: %s", data.correo, token
+            )
     return MessageResponse(
         detail="Si el correo existe, se generó un enlace de recuperación"
     )

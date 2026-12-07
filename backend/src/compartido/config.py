@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expiration_minutes: int = 30
 
+    # Bloqueo de cuenta por intentos fallidos de ingreso
+    login_max_attempts: int = Field(default=5, ge=1)
+    login_lock_minutes: int = Field(default=15, ge=1)
+
+    # Acceso con Google (el Client ID es público; NO es un secreto)
+    google_client_id: str = ""
+
+    # URL base del frontend, usada en el enlace del correo de recuperación
+    frontend_url: str = "http://localhost:5173"
+
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     reservation_minutes: int = Field(default=10, ge=1)
