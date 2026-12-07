@@ -6,6 +6,11 @@ import { AuthLayout } from "./components/AuthLayout";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PublicLayout } from "./components/PublicLayout";
 
+const AdminIncidentsPage = lazy(() =>
+  import("./pages/AdminIncidentsPage").then((module) => ({
+    default: module.AdminIncidentsPage,
+  })),
+);
 const AdminResourcesPage = lazy(() =>
   import("./pages/AdminResourcesPage").then((module) => ({
     default: module.AdminResourcesPage,
@@ -40,6 +45,11 @@ const NotFoundPage = lazy(() =>
 const PurchasePage = lazy(() =>
   import("./pages/PurchasePage").then((module) => ({
     default: module.PurchasePage,
+  })),
+);
+const PurchaseResultPage = lazy(() =>
+  import("./pages/PurchaseResultPage").then((module) => ({
+    default: module.PurchaseResultPage,
   })),
 );
 const RecoverPage = lazy(() =>
@@ -89,6 +99,8 @@ export function App() {
 
           <Route element={<ProtectedRoute />}>
             <Route path="compra" element={<PurchasePage />} />
+            <Route path="compra/resultado" element={<PurchaseResultPage />} />
+            <Route path="compra/resultado/:idCompra" element={<PurchaseResultPage />} />
             <Route path="mis-tiquetes" element={<MyTicketsPage />} />
           </Route>
 
@@ -109,6 +121,10 @@ export function App() {
               element={<Navigate to="/admin/recursos" replace />}
             />
             <Route path="admin/viajes" element={<AdminTripsPage />} />
+            <Route
+              path="admin/incidencias-financieras"
+              element={<AdminIncidentsPage />}
+            />
             <Route
               path="admin/viajes/:viajeId/pasajeros"
               element={<AdminTripManifestPage />}

@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -13,7 +13,7 @@ import {
   SeatIcon,
 } from "../components/Icons";
 import { SearchSummary } from "../components/SearchSummary";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, wompiConfiguracion } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import {
   formatTripAmount,
@@ -22,7 +22,7 @@ import {
   unavailableSeatIds,
   useDepartureClock,
 } from "../lib/tripAvailability";
-import type { Compra, Pago, ViajeDetalle } from "../lib/types";
+import type { Compra, Pago, ViajeDetalle, WompiInicio } from "../lib/types";
 
 const compraSchema = z.object({
   pasajeros: z
@@ -59,6 +59,124 @@ type CompraForm = z.infer<typeof compraSchema>;
 type CardForm = z.infer<typeof cardSchema>;
 type PseForm = z.infer<typeof pseSchema>;
 type Metodo = "TARJETA" | "PSE";
+
+const WOMPI_WIDGET_SRC = "https://checkout.wompi.co/widget.js";
+
+type WidgetCheckoutOptions = {
+  currency: string;
+  amountInCents: number;
+  reference: string;
+  publicKey: string;
+  signature: { integrity: string };
+  redirectUrl: string;
+};
+
+type WidgetCheckoutInstance = {
+  open: () => void;
+};
+
+type WidgetCheckoutConstructor = new (
+  options: WidgetCheckoutOptions,
+) => WidgetCheckoutInstance;
+
+declare global {
+  interface Window {
+    WidgetCheckout?: WidgetCheckoutConstructor;
+  }
+}
+
+// El script oficial se carga una sola vez: la promesa queda asociada al nodo
+// insertado, de modo que dos clics o dos renders no lo inyecten de nuevo.
+const wompiScriptLoads = new WeakMap<HTMLScriptElement, Promise<void>>();
+
+function loadWompiWidgetScript(): Promise<void> {
+  if (window.WidgetCheckout) return Promise.resolve();
+
+  const present = document.querySelector<HTMLScriptElement>("script[data-wompi-widget]");
+  if (present) {
+    const pending = wompiScriptLoads.get(present);
+    if (pending) return pending;
+    present.remove();
+  }
+
+  const script = document.createElement("script");
+  script.src = WOMPI_WIDGET_SRC;
+  script.async = true;
+  script.dataset.wompiWidget = "widget";
+
+  const loading = new Promise<void>((resolve, reject) => {
+    script.addEventListener(
+      "load",
+      () => {
+        if (window.WidgetCheckout) {
+          resolve();
+          return;
+        }
+        reject(new Error("La pasarela de pagos no se inicializó correctamente."));
+      },
+      { once: true },
+    );
+    script.addEventListener(
+      "error",
+      () => {
+        reject(new Error("No se pudo cargar la pasarela de pagos de Wompi."));
+      },
+      { once: true },
+    );
+  });
+
+  wompiScriptLoads.set(script, loading);
+  // Una carga fallida debe poder reintentarse: se descarta el nodo inválido.
+  loading.catch(() => {
+    wompiScriptLoads.delete(script);
+    script.remove();
+  });
+  document.head.appendChild(script);
+  return loading;
+}
+
+function openWompiWidget(inicio: WompiInicio): void {
+  const Widget = window.WidgetCheckout;
+  if (!Widget) throw new Error("La pasarela de pagos de Wompi no está disponible.");
+  new Widget({
+    currency: inicio.moneda,
+    amountInCents: inicio.monto_centavos,
+    reference: inicio.referencia,
+    publicKey: inicio.llave_publica,
+    signature: { integrity: inicio.firma_integridad },
+    redirectUrl: `${window.location.origin}/compra/resultado/${inicio.id_compra}`,
+  }).open();
+}
+
+function WompiSandboxPanel({ idCompra }: { idCompra: number }) {
+  return (
+    <section className="card">
+      <h2 className="font-display text-2xl font-bold text-navy-900">
+        Pago con Wompi
+      </h2>
+      <p
+        className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900"
+        role="status"
+      >
+        Ambiente de pruebas (Sandbox). No se realizan cobros reales.
+      </p>
+      <p className="mt-3 text-sm leading-relaxed text-slate-600">
+        Los datos de la tarjeta se ingresan únicamente dentro de la pasarela de
+        Wompi. Esta página no solicita ni almacena datos de tarjeta.
+      </p>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">
+        La reserva de las sillas se mantiene durante 10 minutos desde que
+        confirmaste la compra.
+      </p>
+      <Link
+        to={`/compra/resultado/${idCompra}`}
+        className="mt-4 inline-flex text-sm font-semibold text-navy-900 underline decoration-brand decoration-2 underline-offset-4"
+      >
+        Consultar el estado del pago
+      </Link>
+    </section>
+  );
+}
 
 function useCountdown(expiration: string | undefined): number {
   const [now, setNow] = useState(() => Date.now());
@@ -200,6 +318,57 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     },
   });
 
+  // Wompi se habilita por construcción; el flujo simulado sigue disponible
+  // cuando el flag no está activo.
+  const wompiEnabled = wompiConfiguracion().habilitado;
+  const [wompiError, setWompiError] = useState<string | null>(null);
+  const wompiAlive = useRef(true);
+  const wompiStarting = useRef(false);
+
+  useEffect(() => {
+    wompiAlive.current = true;
+    return () => {
+      wompiAlive.current = false;
+    };
+  }, []);
+
+  const wompiMutation = useMutation({
+    mutationFn: async (): Promise<WompiInicio | null> => {
+      if (!compra) throw new Error("La compra no está lista");
+      // Un doble clic no debe duplicar ni el inicio ni la carga del script.
+      if (wompiStarting.current) return null;
+      wompiStarting.current = true;
+      try {
+        const inicio = await api.iniciarPagoWompi(compra.id_compra);
+        await loadWompiWidgetScript();
+        return inicio;
+      } finally {
+        wompiStarting.current = false;
+      }
+    },
+    onSuccess: (inicio) => {
+      if (!inicio || !wompiAlive.current) return;
+      setWompiError(null);
+      try {
+        openWompiWidget(inicio);
+      } catch (failure) {
+        setWompiError(
+          failure instanceof Error
+            ? failure.message
+            : "No se pudo abrir la pasarela de pagos de Wompi.",
+        );
+      }
+    },
+    onError: (failure) => {
+      if (!wompiAlive.current) return;
+      setWompiError(
+        failure instanceof Error
+          ? failure.message
+          : "No fue posible iniciar el pago con Wompi.",
+      );
+    },
+  });
+
   const expiration = compra?.reservas[0]?.fecha_hora_expiracion;
   const remaining = useCountdown(expiration);
 
@@ -319,7 +488,9 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
           <h1 className="section-title">Finaliza tu compra</h1>
           <p className="section-subtitle">
             {compra
-              ? "Completa el pago simulado antes de que venza la reserva."
+              ? wompiEnabled
+                ? "Completa el pago en la pasarela Sandbox antes de que venza la reserva."
+                : "Completa el pago simulado antes de que venza la reserva."
               : "Revisa los datos de los pasajeros y reserva tus sillas."}
           </p>
         </div>
@@ -475,7 +646,11 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
                   </div>
                 </section>
 
-                {!pago ? (
+                {!pago && wompiEnabled && (
+                  <WompiSandboxPanel idCompra={compra.id_compra} />
+                )}
+
+                {!pago && !wompiEnabled ? (
                   <section className="card">
                     <h2 className="font-display text-2xl font-bold text-navy-900">
                       Método de pago
@@ -624,7 +799,7 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
                       )}
                     </form>
                   </section>
-                ) : (
+                ) : pago ? (
                   <section
                     className={`card ${
                       pago.estado === "APROBADO"
@@ -662,7 +837,7 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
                       </div>
                     </div>
                   </section>
-                )}
+                ) : null}
               </>
             )}
           </div>
@@ -718,6 +893,20 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
                   ? "Reservando…"
                   : "Reservar sillas y continuar"}
               </button>
+            ) : wompiEnabled ? (
+              <button
+                type="button"
+                className="btn-primary mt-5 w-full"
+                disabled={remaining === 0 || wompiMutation.isPending}
+                onClick={() => {
+                  if (wompiMutation.isPending) return;
+                  wompiMutation.mutate();
+                }}
+              >
+                {wompiMutation.isPending
+                  ? "Abriendo la pasarela…"
+                  : "Pagar con Wompi (sandbox)"}
+              </button>
             ) : (
               <button
                 type="submit"
@@ -755,6 +944,11 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
                 {pagoMutation.error instanceof Error
                   ? pagoMutation.error.message
                   : "No fue posible procesar el pago"}
+              </p>
+            )}
+            {wompiEnabled && wompiError && (
+              <p className="mt-3 text-sm font-medium text-red-600" role="alert">
+                {wompiError} Vuelve a intentarlo.
               </p>
             )}
           </aside>

@@ -7,6 +7,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,7 @@ from compartido.exceptions import (
 from compartido.utils import utc_now
 from despacho.models import Viaje
 from pagos.models import TransaccionPago
+from pagos.wompi_models import WompiIntento, WompiObligacionReembolso, WompiTransaccion
 from usuarios.models import Usuario
 from ventas.models import Compra, Tiquete
 
@@ -41,6 +43,53 @@ LIMITE_2_HORAS = 2 * MICROSEGUNDOS_POR_HORA
 
 def _referencia_reembolso() -> str:
     return f"REF-{uuid4().hex[:24].upper()}"
+
+
+async def _registrar_obligacion_wompi(
+    session: AsyncSession, compra: Compra, monto: Decimal
+) -> bool:
+    """Registrar la devolución pendiente de una compra cobrada por Wompi.
+
+    Devuelve ``True`` cuando la compra tiene un intento Wompi: en ese caso no
+    existe un pago simulado y nunca se registra un reembolso ficticio. La
+    obligación queda ``PENDIENTE`` porque el dinero no ha sido devuelto.
+    """
+
+    intento = await session.scalar(
+        select(WompiIntento)
+        .where(WompiIntento.id_compra == compra.id_compra)
+        .order_by(WompiIntento.id_intento.desc())
+        .limit(1)
+    )
+    if intento is None:
+        return False
+    centavos = int((monto * 100).to_integral_value())
+    aprobado = (
+        intento.estado_financiero == "APROBADO"
+        or intento.estado_operativo == "EMITIDO"
+    )
+    if centavos <= 0 or not aprobado:
+        return True
+    id_transaccion = await session.scalar(
+        select(WompiTransaccion.id_transaccion)
+        .where(
+            WompiTransaccion.id_intento == intento.id_intento,
+            WompiTransaccion.estado == "APROBADO",
+        )
+        .order_by(WompiTransaccion.id_transaccion)
+        .limit(1)
+    )
+    if id_transaccion is None:
+        return True
+    session.add(
+        WompiObligacionReembolso(
+            id_intento=intento.id_intento,
+            id_transaccion=id_transaccion,
+            monto_centavos=centavos,
+            estado="PENDIENTE",
+        )
+    )
+    return True
 
 
 def calcular_reembolso(
@@ -156,21 +205,24 @@ async def cancelar(
         if reserva is not None:
             reserva.estado = EstadoReserva.LIBERADA
 
-        pago = await repository.get_pago_compra(session, compra.id_compra)
-        if pago is not None and monto > 0:
-            # El reembolso se registra como una transacción más del pago, sin
-            # alterar el estado del cobro original ni el monto cobrado.
-            session.add(
-                TransaccionPago(
-                    id_pago=pago.id_pago,
-                    tipo=TipoTransaccion.REEMBOLSO,
-                    referencia_pasarela=_referencia_reembolso(),
-                    monto=monto,
-                    estado=EstadoTransaccion.APROBADA,
-                    mensaje_respuesta="Reembolso simulado registrado",
-                    fecha_hora=ahora,
+        # Una compra cobrada por Wompi no tiene pago simulado: se registra la
+        # obligación pendiente y nunca se afirma que el dinero fue devuelto.
+        if not await _registrar_obligacion_wompi(session, compra, monto):
+            pago = await repository.get_pago_compra(session, compra.id_compra)
+            if pago is not None and monto > 0:
+                # El reembolso se registra como una transacción más del pago,
+                # sin alterar el estado del cobro original ni el monto cobrado.
+                session.add(
+                    TransaccionPago(
+                        id_pago=pago.id_pago,
+                        tipo=TipoTransaccion.REEMBOLSO,
+                        referencia_pasarela=_referencia_reembolso(),
+                        monto=monto,
+                        estado=EstadoTransaccion.APROBADA,
+                        mensaje_respuesta="Reembolso simulado registrado",
+                        fecha_hora=ahora,
+                    )
                 )
-            )
 
         await session.commit()
         return CancelacionOut(

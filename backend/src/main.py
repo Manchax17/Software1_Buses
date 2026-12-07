@@ -14,6 +14,8 @@ from compartido.scheduler import start_scheduler, stop_scheduler
 from despacho.router import admin_router as despacho_admin_router
 from despacho.router import router as despacho_router
 from pagos.router import router as pagos_router
+from pagos.wompi_api import admin_router as wompi_admin_router
+from pagos.wompi_api import router as wompi_router
 from usuarios.router import router as usuarios_router
 from ventas.router import router as ventas_router
 
@@ -55,6 +57,8 @@ app.include_router(despacho_router, prefix=settings.api_prefix)
 app.include_router(despacho_admin_router, prefix=settings.api_prefix)
 app.include_router(ventas_router, prefix=settings.api_prefix)
 app.include_router(pagos_router, prefix=settings.api_prefix)
+app.include_router(wompi_router, prefix=settings.api_prefix)
+app.include_router(wompi_admin_router, prefix=settings.api_prefix)
 app.include_router(cancelaciones_router, prefix=settings.api_prefix)
 
 

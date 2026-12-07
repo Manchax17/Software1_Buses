@@ -7,6 +7,7 @@ import type {
   Cotizacion,
   EstadoViaje,
   GoogleChallenge,
+  IncidenciaFinanciera,
   MetodoPago,
   Pago,
   Ruta,
@@ -15,6 +16,9 @@ import type {
   Usuario,
   Viaje,
   ViajeDetalle,
+  WompiConciliacion,
+  WompiEstado,
+  WompiInicio,
 } from "./types";
 
 const API_URL = (import.meta.env.VITE_API_URL ?? "/api").replace(/\/$/, "");
@@ -34,6 +38,13 @@ export class ApiError extends Error {
 
 export function isPendingFeature(error: unknown): boolean {
   return error instanceof ApiError && error.status === 501;
+}
+
+// Wompi se habilita por construcción: el contrato del backend todavía no expone
+// un endpoint de configuración, así que la interfaz solo se muestra con el flag.
+export function wompiConfiguracion(): { habilitado: boolean } {
+  const env = import.meta.env as unknown as Record<string, string | undefined>;
+  return { habilitado: env.VITE_WOMPI_ENABLED === "true" };
 }
 
 export function getStoredToken(): string | null {
@@ -247,6 +258,16 @@ export const api = {
       },
     }),
 
+  // Pagos con Wompi (Sandbox)
+  iniciarPagoWompi: (idCompra: number) =>
+    request<WompiInicio>("/pagos/wompi/iniciar", {
+      method: "POST",
+      auth: true,
+      body: { id_compra: idCompra },
+    }),
+  getEstadoPagoWompi: (idCompra: number) =>
+    request<WompiEstado>(`/pagos/wompi/estado/${idCompra}`, { auth: true }),
+
   // Cancelaciones
   getCotizacion: (tiqueteId: number) =>
     request<Cotizacion>(`/cancelaciones/cotizacion/${tiqueteId}`, {
@@ -260,6 +281,14 @@ export const api = {
 
   // Administración
   adminGetViajes: () => request<Viaje[]>("/admin/viajes", { auth: true }),
+  adminGetIncidenciasFinancieras: () =>
+    request<IncidenciaFinanciera[]>("/admin/incidencias-financieras", { auth: true }),
+  conciliarWompi: (idExterno: string) =>
+    request<WompiConciliacion>("/admin/wompi/conciliar", {
+      method: "POST",
+      auth: true,
+      body: { id_externo: idExterno },
+    }),
   adminCreateCiudad: (data: { nombre: string }) =>
     request<Ciudad>("/admin/ciudades", {
       method: "POST",
