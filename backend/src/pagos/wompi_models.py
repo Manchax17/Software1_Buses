@@ -59,11 +59,33 @@ class WompiTransaccion(Base):
 
 class WompiIncidencia(Base):
     __tablename__ = "wompi_incidencia"
-    __table_args__ = (CheckConstraint("estado IN ('PENDIENTE', 'RESUELTA')", name="estado"),)
+    __table_args__ = (
+        ForeignKeyConstraint(["id_intento", "id_transaccion"], ["wompi_transaccion.id_intento", "wompi_transaccion.id_transaccion"], name="fk_wompi_incidencia_transaccion_intento"),
+        CheckConstraint("estado IN ('PENDIENTE', 'RESUELTA')", name="estado"),
+    )
     id_incidencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     id_intento: Mapped[int] = mapped_column(BigInteger, ForeignKey("wompi_intento.id_intento"), nullable=False)
+    # La incidencia pertenece al cobro concreto que la motivó.
+    id_transaccion: Mapped[int] = mapped_column(BigInteger, nullable=False)
     motivo: Mapped[str] = mapped_column(String(255), nullable=False)
     estado: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PENDIENTE'"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class WompiConciliacion(Base):
+    """Auditoría de conciliaciones manuales solicitadas por un administrador."""
+
+    __tablename__ = "wompi_conciliacion"
+    __table_args__ = (
+        CheckConstraint("length(id_externo) > 0", name="id_externo_no_vacio"),
+        CheckConstraint("resultado IN ('EMITIDO', 'REVISION_MANUAL', 'COBRO_ADICIONAL', 'REPETIDA', "
+                        "'PENDIENTE', 'RECHAZADO', 'ERROR', 'ANULADO')", name="resultado"),
+    )
+    id_conciliacion: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    id_intento: Mapped[int] = mapped_column(BigInteger, ForeignKey("wompi_intento.id_intento"), nullable=False)
+    id_externo: Mapped[str] = mapped_column(String(128), nullable=False)
+    id_admin: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id_usuario"), nullable=False)
+    resultado: Mapped[str] = mapped_column(String(24), nullable=False)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 

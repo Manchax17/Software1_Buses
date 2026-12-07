@@ -56,10 +56,23 @@ def upgrade():
         "wompi_incidencia",
         sa.Column("id_incidencia", sa.BigInteger(), sa.Identity(always=True), primary_key=True),
         sa.Column("id_intento", sa.BigInteger(), sa.ForeignKey("wompi_intento.id_intento"), nullable=False),
+        sa.Column("id_transaccion", sa.BigInteger(), nullable=False),
         sa.Column("motivo", sa.String(255), nullable=False),
         sa.Column("estado", sa.String(20), nullable=False, server_default="PENDIENTE"),
         sa.Column("creado_en", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.ForeignKeyConstraint(["id_intento", "id_transaccion"], ["wompi_transaccion.id_intento", "wompi_transaccion.id_transaccion"], name="fk_wompi_incidencia_transaccion_intento"),
         sa.CheckConstraint("estado IN ('PENDIENTE', 'RESUELTA')", name="estado"),
+    )
+    op.create_table(
+        "wompi_conciliacion",
+        sa.Column("id_conciliacion", sa.BigInteger(), sa.Identity(always=True), primary_key=True),
+        sa.Column("id_intento", sa.BigInteger(), sa.ForeignKey("wompi_intento.id_intento"), nullable=False),
+        sa.Column("id_externo", sa.String(128), nullable=False),
+        sa.Column("id_admin", sa.BigInteger(), sa.ForeignKey("usuario.id_usuario"), nullable=False),
+        sa.Column("resultado", sa.String(24), nullable=False),
+        sa.Column("creado_en", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.CheckConstraint("length(id_externo) > 0", name="id_externo_no_vacio"),
+        sa.CheckConstraint("resultado IN ('EMITIDO', 'REVISION_MANUAL', 'COBRO_ADICIONAL', 'REPETIDA', 'PENDIENTE', 'RECHAZADO', 'ERROR', 'ANULADO')", name="resultado"),
     )
     op.create_table(
         "wompi_obligacion_reembolso",
@@ -77,13 +90,14 @@ def upgrade():
 
 def downgrade():
     bind = op.get_bind()
-    tables = ("wompi_obligacion_reembolso", "wompi_incidencia", "wompi_transaccion", "wompi_intento")
+    tables = ("wompi_conciliacion", "wompi_obligacion_reembolso", "wompi_incidencia", "wompi_transaccion", "wompi_intento")
     # Bloquear primero evita perder escrituras que lleguen después de la guarda.
     for table in reversed(tables):
         bind.execute(sa.text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
     for table in tables:
         if bind.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {table})")).scalar():
             raise RuntimeError("0005: downgrade descartaría datos financieros Wompi")
+    op.drop_table("wompi_conciliacion")
     op.drop_table("wompi_obligacion_reembolso")
     op.drop_table("wompi_incidencia")
     op.drop_table("wompi_transaccion")

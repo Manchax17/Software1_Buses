@@ -65,8 +65,13 @@ def _validar(transaction: Transaction) -> str:
     return estado
 
 
-async def _incidencia(session: AsyncSession, intent: WompiIntento, motivo: str) -> None:
-    session.add(WompiIncidencia(id_intento=intent.id_intento, motivo=motivo[:255]))
+async def _incidencia(
+    session: AsyncSession, intent: WompiIntento, fila: WompiTransaccion, motivo: str
+) -> None:
+    # Cada incidencia queda ligada al cobro concreto que la motivó.
+    session.add(WompiIncidencia(
+        id_intento=intent.id_intento, id_transaccion=fila.id_transaccion, motivo=motivo[:255],
+    ))
 
 
 async def _obligacion(
@@ -160,9 +165,11 @@ async def conciliar(
         if compra is None:
             raise ReconciliacionRequerida("La compra del intento ya no existe")
         # Releer el intento bajo bloqueo: evita conciliar dos veces en paralelo.
+        # `populate_existing` hace efectiva esa relectura: sin él la identidad ORM
+        # conservaría el estado previo al bloqueo y clasificaría mal el cobro.
         intent = await session.scalar(select(WompiIntento).where(
             WompiIntento.id_intento == intent.id_intento
-        ).with_for_update())
+        ).with_for_update().execution_options(populate_existing=True))
 
         fila = await session.scalar(select(WompiTransaccion).where(
             WompiTransaccion.id_externo == transaction.id
@@ -188,12 +195,12 @@ async def conciliar(
             intent.estado_financiero = "CONCILIACION_MANUAL"
             intent.estado_operativo = "REVISION_MANUAL"
             intent.abierto = False
-            await _incidencia(session, intent, "Importe o moneda observados no coinciden con el intento")
+            await _incidencia(session, intent, fila, "Importe o moneda observados no coinciden con el intento")
             return "REVISION_MANUAL"
 
         if estado != "APROBADO":
             if estado == "ANULADO" and intent.estado_financiero == "APROBADO":
-                await _incidencia(session, intent, "Anulación informada después de una aprobación")
+                await _incidencia(session, intent, fila, "Anulación informada después de una aprobación")
                 return "REVISION_MANUAL"
             # Un rechazo individual no cierra el intento: el widget puede reintentar.
             return estado
@@ -203,7 +210,7 @@ async def conciliar(
         if intent.estado_financiero == "APROBADO":
             # Cobro aprobado adicional sobre la misma referencia.
             await _obligacion(session, intent, fila, transaction.amount_in_cents)
-            await _incidencia(session, intent, "Cobro aprobado adicional sobre la misma referencia")
+            await _incidencia(session, intent, fila, "Cobro aprobado adicional sobre la misma referencia")
             return "COBRO_ADICIONAL"
 
         if await _emitir(session, compra, reservas, viaje, intent, ahora):
@@ -214,5 +221,5 @@ async def conciliar(
         intent.estado_operativo = "REVISION_MANUAL"
         intent.abierto = False
         await _obligacion(session, intent, fila, transaction.amount_in_cents)
-        await _incidencia(session, intent, "Pago aprobado sin reserva vigente; no se emitieron tiquetes")
+        await _incidencia(session, intent, fila, "Pago aprobado sin reserva vigente; no se emitieron tiquetes")
         return "REVISION_MANUAL"

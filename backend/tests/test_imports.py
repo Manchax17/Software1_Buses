@@ -25,13 +25,14 @@ TABLAS_ESPERADAS = {
     "wompi_intento",
     "wompi_transaccion",
     "wompi_incidencia",
+    "wompi_conciliacion",
     "wompi_obligacion_reembolso",
 }
 
 
-def test_se_registran_las_21_tablas() -> None:
+def test_se_registran_las_22_tablas() -> None:
     assert set(Base.metadata.tables) == TABLAS_ESPERADAS
-    assert len(TABLAS_ESPERADAS) == 21
+    assert len(TABLAS_ESPERADAS) == 22
 
 
 def test_todos_los_modulos_importan() -> None:
