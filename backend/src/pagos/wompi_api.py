@@ -1,8 +1,10 @@
-"""Capa HTTP local de Wompi Sandbox: inicio, estado, webhook e incidencias.
+"""Capa HTTP local de Wompi Sandbox: inicio, estado, webhook, conciliación e
+incidencias.
 
-El proveedor se consulta solo con el identificador autenticado del evento y
-fuera de cualquier transacción o bloqueo de base de datos. Ninguna respuesta
-incluye secretos, identificadores del proveedor ni payloads completos.
+El proveedor se consulta solo con el identificador autenticado del evento o con
+el identificador indicado por un administrador, y siempre fuera de cualquier
+transacción o bloqueo de base de datos. Ninguna respuesta incluye secretos,
+identificadores del proveedor ni payloads completos.
 """
 
 import json
@@ -11,8 +13,8 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from compartido.auth import AdminUser, CurrentUser
@@ -28,9 +30,15 @@ from compartido.exceptions import (
 from pagos import repository
 from pagos.wompi_client import WompiClient, WompiError
 from pagos.wompi_intents import iniciar_intento
-from pagos.wompi_models import WompiIncidencia, WompiIntento, WompiTransaccion
+from pagos.wompi_models import (
+    WompiConciliacion,
+    WompiIncidencia,
+    WompiIntento,
+    WompiTransaccion,
+)
 from pagos.wompi_security import (
     MAX_EVENT_BYTES,
+    _ID,
     read_event_body,
     verify_event,
     widget_integrity,
@@ -78,6 +86,18 @@ class IniciarRequest(BaseModel):
     id_compra: int = Field(gt=0)
 
 
+class ConciliarRequest(BaseModel):
+    id_externo: str
+
+    @field_validator("id_externo")
+    @classmethod
+    def _identificador_del_proveedor(cls, valor: str) -> str:
+        # Mismo formato que el adaptador; el cuerpo no aporta importe ni estado.
+        if len(valor) > 128 or not _ID.fullmatch(valor):
+            raise ValueError("El identificador externo no tiene el formato del proveedor")
+        return valor
+
+
 class InicioOut(BaseModel):
     id_compra: int
     referencia: str
@@ -101,6 +121,12 @@ class EstadoOut(BaseModel):
     estado_operativo: str
     mensaje: str
     tickets: list[TicketOut]
+
+
+class ConciliacionOut(BaseModel):
+    resultado: str
+    id_compra: int
+    referencia: str
 
 
 class IncidenciaOut(BaseModel):
@@ -277,29 +303,78 @@ async def webhook(request: Request) -> dict[str, bool]:
 
 
 def _incidencias_query(estado: str | None):
-    aprobada = select(WompiTransaccion.id_externo).where(
-        WompiTransaccion.id_intento == WompiIncidencia.id_intento,
-        WompiTransaccion.estado == "APROBADO",
-    ).order_by(WompiTransaccion.id_transaccion).limit(1).scalar_subquery()
-    monto_aprobado = select(WompiTransaccion.monto_centavos).where(
-        WompiTransaccion.id_intento == WompiIncidencia.id_intento,
-        WompiTransaccion.estado == "APROBADO",
-    ).order_by(WompiTransaccion.id_transaccion).limit(1).scalar_subquery()
+    # El identificador y el importe son los del cobro que motivó la incidencia.
     consulta = (
         select(
             WompiIncidencia,
             WompiIntento.id_compra,
             WompiIntento.referencia,
-            WompiIntento.monto_centavos,
-            aprobada.label("id_externo"),
-            monto_aprobado.label("monto_aprobado"),
+            WompiTransaccion.id_externo,
+            func.coalesce(WompiTransaccion.monto_centavos, WompiIntento.monto_centavos),
         )
         .join(WompiIntento, WompiIntento.id_intento == WompiIncidencia.id_intento)
+        .join(
+            WompiTransaccion,
+            and_(
+                WompiTransaccion.id_intento == WompiIncidencia.id_intento,
+                WompiTransaccion.id_transaccion == WompiIncidencia.id_transaccion,
+            ),
+        )
         .order_by(WompiIncidencia.creado_en.desc(), WompiIncidencia.id_incidencia.desc())
     )
     if estado is not None:
         consulta = consulta.where(WompiIncidencia.estado == estado)
     return consulta
+
+
+@admin_router.post(
+    "/wompi/conciliar",
+    response_model=ConciliacionOut,
+    summary="Conciliar una transacción Wompi por su identificador externo",
+)
+async def conciliar_administrativa(data: ConciliarRequest, user: AdminUser) -> ConciliacionOut:
+    if not settings.wompi_enabled:
+        raise ConflictError("La integración de pagos Wompi está deshabilitada")
+    # La consulta externa se hace sin sesión ni bloqueo de base de datos abiertos.
+    try:
+        cliente = WompiClient(settings.wompi_private_key, settings.wompi_timeout_seconds)
+        transaccion = await cliente.get_transaction(data.id_externo)
+    except WompiError as exc:
+        raise ProveedorNoDisponibleError(
+            "El proveedor no confirmó la transacción; reintente"
+        ) from exc
+    if transaccion.id != data.id_externo or transaccion.currency != "COP":
+        raise ProveedorNoDisponibleError(
+            "El proveedor no confirmó la transacción; reintente"
+        )
+
+    async with SessionFactory() as session:
+        intento = await session.scalar(select(WompiIntento).where(
+            WompiIntento.referencia == transaccion.reference
+        ))
+        if intento is None:
+            raise NotFoundError("No hay un intento registrado para la transacción")
+        if transaccion.amount_in_cents != intento.monto_centavos:
+            raise ProveedorNoDisponibleError(
+                "El importe observado no coincide con el intento; reintente"
+            )
+        id_intento, id_compra, referencia = (
+            intento.id_intento, intento.id_compra, intento.referencia
+        )
+
+    try:
+        resultado = await conciliar(SessionFactory, transaccion)
+    except ConflictError as exc:
+        raise ProveedorNoDisponibleError(
+            "El resultado del proveedor no es procesable; reintente"
+        ) from exc
+    # Una fila de auditoría por solicitud exitosa; el efecto financiero es único.
+    async with SessionFactory() as session, session.begin():
+        session.add(WompiConciliacion(
+            id_intento=id_intento, id_externo=transaccion.id,
+            id_admin=user.id_usuario, resultado=resultado,
+        ))
+    return ConciliacionOut(resultado=resultado, id_compra=id_compra, referencia=referencia)
 
 
 @admin_router.get(
@@ -319,11 +394,10 @@ async def incidencias_financieras(
             id_compra=id_compra,
             referencia=referencia,
             id_externo=externo,
-            monto_centavos=monto_intento if monto_aprobado is None else monto_aprobado,
+            monto_centavos=monto,
             motivo=incidencia.motivo,
             estado=incidencia.estado,
             creado_en=incidencia.creado_en,
         )
-        for incidencia, id_compra, referencia, monto_intento, externo, monto_aprobado
-        in filas.all()
+        for incidencia, id_compra, referencia, externo, monto in filas.all()
     ]

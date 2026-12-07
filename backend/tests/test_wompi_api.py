@@ -295,12 +295,35 @@ async def test_webhook_segundo_cobro_aprobado_genera_obligacion_e_incidencia(api
         "id_incidencia": incidencias[0].id_incidencia,
         "id_compra": compra,
         "referencia": datos["referencia"],
-        "id_externo": "41000-1",
+        # La incidencia pertenece al cobro adicional, no al que emitió tiquetes.
+        "id_externo": "41000-2",
         "monto_centavos": datos["monto_centavos"],
         "motivo": "Cobro aprobado adicional sobre la misma referencia",
         "estado": "PENDIENTE",
         "creado_en": filas[0]["creado_en"],
     }
+
+
+async def test_incidencia_de_cobro_adicional_reporta_el_cobro_extra(api, db, fleet, wompi):
+    """La incidencia del segundo cobro aprobado describe el cobro extra."""
+    compra, _ = await compra_pendiente(api, fleet)
+    datos = await iniciar(api, fleet.buyer, compra)
+    aprobado(wompi, "41000-1", datos["referencia"], datos["monto_centavos"])
+    primero, primera_firma = evento("41000-1", datos["referencia"], datos["monto_centavos"])
+    assert body(await webhook(api, primero, primera_firma)) == {"recibido": True}
+    aprobado(wompi, "41000-2", datos["referencia"], datos["monto_centavos"])
+    segundo, segunda_firma = evento("41000-2", datos["referencia"], datos["monto_centavos"])
+    assert body(await webhook(api, segundo, segunda_firma)) == {"recibido": True}
+    async with db() as session:
+        (incidencia,) = (await session.scalars(select(WompiIncidencia))).all()
+        extra = await session.get(WompiTransaccion, incidencia.id_transaccion)
+        # La incidencia queda enlazada al segundo cobro, no al que emitió tiquetes.
+        assert (extra.id_externo, extra.estado) == ("41000-2", "APROBADO")
+        monto_extra = extra.monto_centavos
+    (fila,) = body(await api.get(INCIDENCIAS, headers=fleet.admin))
+    # La interfaz debe describir el cobro adicional: identificador externo e importe.
+    assert (fila["id_externo"], fila["monto_centavos"]) == ("41000-2", monto_extra)
+    assert fila["motivo"] == "Cobro aprobado adicional sobre la misma referencia"
 
 
 async def test_webhook_aprobacion_tardia_no_emite_tiquetes(api, db, fleet, wompi, now):

@@ -45,9 +45,10 @@ Una transacción anulada (`VOIDED`) se guarda como `ANULADO`; si llegaba despué
 | `POST /api/pagos/wompi/iniciar` | Cliente propietario | `201` con `referencia`, `monto_centavos`, `llave_publica`, `firma_integridad`, `entorno`. `409` si está deshabilitado o ya existe un intento. |
 | `GET /api/pagos/wompi/estado/{id_compra}` | Propietario o admin | Estado financiero y operativo, lista de tiquetes emitidos y mensaje para el pasajero. |
 | `POST /api/pagos/wompi/webhook` | Sin JWT, firmado | `200` tras persistir; `401` si la firma no valida; `503` si el proveedor no responde; `422` si el cuerpo o el ambiente son inválidos. |
-| `GET /api/admin/incidencias-financieras` | Solo admin | Lista de incidencias con compra, referencia, ID externo, importe, motivo, fecha y estado. |
+| `GET /api/admin/incidencias-financieras` | Solo admin | Lista de incidencias con compra, referencia, el **ID y monto del cobro concreto** que la motivó, motivo, fecha y estado. |
+| `POST /api/admin/wompi/conciliar` | Solo admin | Consulta un ID externo en Wompi y aplica la conciliación. Registra qué administrador la solicitó y cuándo. No permite imponer estado, importe ni reembolsos. |
 
-No existe ningún endpoint para marcar un reembolso externo como confirmado.
+No existe ningún endpoint para marcar un reembolso externo como confirmado. La conciliación manual acepta únicamente un identificador externo: el estado, el importe y la referencia provienen del proveedor y de la compra registrada.
 
 ## Variables de entorno
 
@@ -88,7 +89,7 @@ Antes de la ventana, comprobá que `VITE_WOMPI_ENABLED=true` en el build del fro
 
 ## Limitaciones y segunda fase
 
-- Sin búsqueda documentada de transacciones por referencia: si se pierden el ID y el webhook, el intento queda en conciliación manual y **no** se permite otro cobro mientras siga incierto.
+- Sin búsqueda documentada de transacciones por referencia: si se pierden el ID y el webhook, un administrador puede solicitar la conciliación indicando el ID visto en el panel de Wompi; mientras el resultado siga incierto **no** se permite otro cobro.
 - La llamada HTTP externa no se puede cancelar una vez iniciada; un timeout deja el resultado como desconocido y no se reintenta a ciegas.
 - Los límites de concurrencia y las colas son por proceso.
 - No hay devolución automática: falta comprobar métodos admitidos, permisos de la cuenta, idempotencia y conciliación de resultados inciertos.
