@@ -266,4 +266,4 @@ Las pruebas marcadas `integration` levantan su propio PostgreSQL 18 con testcont
 
 ## Alcance
 
-Este repositorio es una base de implementación académica, no un sistema de venta operativo: los pagos son simulados, no hay pasarela real y esta integración de correo no incluye un despliegue productivo. Las reglas de negocio pendientes (límites de compra, reservas de diez minutos, política de reembolso y espera máxima de la pasarela) están descritas en la [guía del equipo](GUIA_EQUIPO.md).
+Este repositorio es una base de implementación académica, no un sistema de venta operativo: los pagos son simulados, no hay pasarela real y esta integración de correo no incluye un despliegue productivo. Existe una integración **local y apagada por defecto** con el Widget de Wompi en modo Sandbox: no ejecuta cobros reales ni devoluciones automáticas y no sustituye al simulador. Su alcance, variables y límites están en la [guía de Wompi](docs/wompi-integration.md). Las reglas de negocio pendientes (límites de compra, reservas de diez minutos, política de reembolso y espera máxima de la pasarela) están descritas en la [guía del equipo](GUIA_EQUIPO.md).
