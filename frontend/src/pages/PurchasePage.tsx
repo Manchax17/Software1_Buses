@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -12,6 +12,12 @@ import {
   ClockIcon,
   SeatIcon,
 } from "../components/Icons";
+import {
+  PendingPurchaseNotice,
+  PendingPurchaseQueryError,
+  formatRemainingTime,
+  usePurchaseCountdown,
+} from "../components/PendingPurchaseNotice";
 import { SearchSummary } from "../components/SearchSummary";
 import { api, ApiError, wompiConfiguracion } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -23,6 +29,24 @@ import {
   useDepartureClock,
 } from "../lib/tripAvailability";
 import type { Compra, Pago, ViajeDetalle, WompiInicio } from "../lib/types";
+import {
+  PENDING_PURCHASE_KEY,
+  usePendingPurchase,
+} from "../lib/usePendingPurchase";
+
+// La compra en curso se crea aquí o se recupera de GET /compras/pendiente; en
+// el segundo caso el backend ya entrega fecha_hora_expiracion.
+type CompraEnCurso = Compra & { fecha_hora_expiracion?: string };
+
+// R4-003: desenlace de la recuperación explícita de la compra pendiente cuando
+// el backend responde `compra_activa_existente`. Cada estado tiene una salida
+// visible; ninguno abandona ni crea una compra.
+type EstadoRecuperacion =
+  | "inactivo"
+  | "recuperando"
+  | "fallo"
+  | "sesion-expirada"
+  | "sin-compra";
 
 const compraSchema = z.object({
   pasajeros: z
@@ -264,30 +288,6 @@ function WompiSandboxPanel({ idCompra }: { idCompra: number }) {
   );
 }
 
-function useCountdown(expiration: string | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!expiration) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [expiration]);
-
-  if (!expiration) return 0;
-  return Math.max(
-    0,
-    Math.floor((new Date(expiration).getTime() - now) / 1000),
-  );
-}
-
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-    .toString()
-    .padStart(2, "0");
-  const remaining = (seconds % 60).toString().padStart(2, "0");
-  return `${minutes}:${remaining}`;
-}
-
 function parseSeatIds(value: string): number[] | null {
   if (!value) return [];
   const ids = value.split(",").map(Number);
@@ -300,26 +300,72 @@ export function PurchasePage() {
   const [searchParams] = useSearchParams();
   const viajeId = Number(searchParams.get("id_viaje"));
   const sillasParam = searchParams.get("sillas") ?? "";
-  return <PurchaseCheckout key={`${viajeId}:${sillasParam}`} viajeId={viajeId} sillasParam={sillasParam} />;
+  // `continuar=1` sólo lo genera el botón «Continuar con el pago» del aviso de
+  // compra pendiente: expresa una intención de navegación, nunca una identidad.
+  const continuarDirecto = searchParams.get("continuar") === "1";
+  return (
+    <PurchaseCheckout
+      key={`${viajeId}:${sillasParam}`}
+      viajeId={viajeId}
+      sillasParam={sillasParam}
+      continuarDirecto={continuarDirecto}
+    />
+  );
 }
 
-function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasParam: string }) {
+function PurchaseCheckout({
+  viajeId,
+  sillasParam,
+  continuarDirecto,
+}: {
+  viajeId: number;
+  sillasParam: string;
+  continuarDirecto: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const viajeKey = ["viaje", viajeId] as const;
 
   const [selectedIds, setSelectedIds] = useState(() => parseSeatIds(sillasParam));
   const seatIds = selectedIds ?? [];
   const [conflictingIds, setConflictingIds] = useState<number[]>([]);
-  const [compra, setCompra] = useState<Compra | null>(null);
+  const [compra, setCompra] = useState<CompraEnCurso | null>(null);
+  const [compraAbandonada, setCompraAbandonada] = useState<number | null>(null);
   const [pago, setPago] = useState<Pago | null>(null);
   const [metodo, setMetodo] = useState<Metodo>("TARJETA");
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [recuperacion, setRecuperacion] = useState<EstadoRecuperacion>("inactivo");
+
+  // El identificador de la compra nunca se guarda en el navegador: el backend
+  // es la única fuente de verdad sobre la compra activa del usuario. La
+  // consulta es la compartida con la cabecera y Mis tiquetes (D1).
+  const {
+    compra: pendienteReal,
+    error: pendienteError,
+    refetch: refetchPendiente,
+    esSesionExpirada: pendienteSesionExpirada,
+  } = usePendingPurchase();
+  const pendiente =
+    pendienteReal && pendienteReal.id_compra !== compraAbandonada
+      ? pendienteReal
+      : null;
+
+  // S9: si el usuario llega al checkout con una compra activa que no creó en
+  // esta sesión (recarga, retroceso o enlace guardado), primero ve el aviso con
+  // las opciones de continuar o abandonar; sólo al continuar se adopta como
+  // compra en curso del checkout. La excepción es la navegación explícita desde
+  // ese mismo aviso, que llega con `continuar=1`.
+  const mostrarAviso = Boolean(pendiente) && !compra && !continuarDirecto;
+  useEffect(() => {
+    if (continuarDirecto && pendiente && !compra) setCompra(pendiente);
+  }, [continuarDirecto, pendiente, compra]);
+
+  const idViaje = compra?.id_viaje ?? viajeId;
+  const viajeKey = ["viaje", idViaje] as const;
 
   const viajeQuery = useQuery({
     queryKey: viajeKey,
-    queryFn: () => api.getViaje(viajeId),
-    enabled: Number.isFinite(viajeId) && viajeId > 0,
+    queryFn: () => api.getViaje(idViaje),
+    enabled: Number.isFinite(idViaje) && idViaje > 0,
     refetchOnMount: "always",
   });
   const refreshClock = useDepartureClock(compra ? undefined : viajeQuery.data?.fecha_hora_salida);
@@ -356,6 +402,24 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     },
   });
 
+  // R4-003: el 409 `compra_activa_existente` se resuelve consultando de nuevo
+  // la compra pendiente con un estado propio. Nunca abandona ni crea nada, y
+  // tampoco reinicia la expiración: sólo lee el estado real del backend.
+  const recuperarPendiente = useCallback(async () => {
+    setRecuperacion("recuperando");
+    const resultado = await refetchPendiente();
+    if (resultado.status === "error") {
+      // Una sesión vencida necesita volver a ingresar; cualquier otro fallo
+      // (red, 5xx, cuerpo inválido) se puede reintentar sin crear una compra.
+      const sesionVencida =
+        resultado.error instanceof ApiError &&
+        (resultado.error.status === 401 || resultado.error.status === 403);
+      setRecuperacion(sesionVencida ? "sesion-expirada" : "fallo");
+      return;
+    }
+    setRecuperacion(resultado.data ? "inactivo" : "sin-compra");
+  }, [refetchPendiente]);
+
   const compraMutation = useMutation({
     mutationFn: api.createCompra,
     onSuccess: (data) => {
@@ -365,6 +429,17 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     },
     onError: async (error, submission) => {
       if (!(error instanceof ApiError) || error.status !== 409) return;
+
+      // C3: el usuario ya tiene una compra activa. Se consulta de nuevo su
+      // estado real en lugar de mostrarlo como un error crudo o tratarlo como
+      // conflicto de sillas. R4-003: la recuperación es explícita y su
+      // resultado siempre es visible, incluido el fallo.
+      if (error.code === "compra_activa_existente") {
+        setConflictingIds([]);
+        setSelectionError(null);
+        await recuperarPendiente();
+        return;
+      }
 
       const { data, isError } = await viajeQuery.refetch();
       const submittedIds = submission.pasajeros.map((pasajero) => pasajero.id_silla);
@@ -402,6 +477,8 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
       setPago(data);
       queryClient.invalidateQueries({ queryKey: ["tiquetes"] });
       queryClient.invalidateQueries({ queryKey: viajeKey, exact: true });
+      // Un pago confirmado deja de ser una compra pendiente (S10).
+      queryClient.invalidateQueries({ queryKey: PENDING_PURCHASE_KEY });
     },
   });
 
@@ -459,13 +536,34 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     },
   });
 
-  const expiration = compra?.reservas[0]?.fecha_hora_expiracion;
-  const remaining = useCountdown(expiration);
+  const expiration = compra?.fecha_hora_expiracion ?? compra?.reservas[0]?.fecha_hora_expiracion;
+  // S12: el contador se calcula con la expiración del backend y, al llegar a
+  // cero, refresca una sola vez el estado real y la disponibilidad.
+  const remaining = usePurchaseCountdown(expiration, compra?.id_viaje);
 
-  if (!Number.isFinite(viajeId) || viajeId <= 0) {
+  if (!Number.isFinite(idViaje) || idViaje <= 0) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <ErrorState message="Falta el identificador del viaje en la URL. Vuelva a buscar un viaje." />
+      </div>
+    );
+  }
+
+  if (mostrarAviso && pendiente) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <PendingPurchaseNotice
+          compra={pendiente}
+          onContinue={() => setCompra(pendiente)}
+          onAbandoned={(abandono) => {
+            setCompraAbandonada(abandono.id_compra);
+            setCompra(null);
+            setPago(null);
+          }}
+          // Cerrar la advertencia no crea ni abandona nada: sólo devuelve al
+          // usuario a la consulta de viajes (S5).
+          onDismiss={() => navigate(`/viajes/${pendiente.id_viaje}`)}
+        />
       </div>
     );
   }
@@ -513,6 +611,8 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
   };
 
   const onSubmitCompra = (data: CompraForm) => {
+    // Una compra ya activa se continúa, nunca se duplica.
+    if (compra) return;
     const latestTrip = queryClient.getQueryState<ViajeDetalle>(viajeKey);
     if (!latestTrip?.data || latestTrip.fetchStatus === "fetching" || latestTrip.status === "error" ||
         tripPurchaseBlock(latestTrip.data) || unavailableSeatIds(latestTrip.data, seatIds).length) {
@@ -560,13 +660,23 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
               }`}
               aria-live="polite"
             >
-              {formatCountdown(remaining)}
+              {formatRemainingTime(remaining)}
             </p>
           </div>
         </div>
       )}
 
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {pendienteError && recuperacion === "inactivo" && (
+          <div className="mb-6">
+            <PendingPurchaseQueryError
+              error={pendienteError}
+              esSesionExpirada={pendienteSesionExpirada}
+              onRetry={() => void refetchPendiente()}
+            />
+          </div>
+        )}
+
         <SearchSummary
           origen={viaje.origen}
           destino={viaje.destino}
@@ -701,6 +811,62 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
                   <p className="mt-4 text-sm font-medium text-red-600" role="alert">
                     {selectionError}
                   </p>
+                )}
+
+                {recuperacion === "recuperando" && (
+                  <p className="mt-4 text-sm font-medium text-slate-600" role="status">
+                    Recuperando tu compra pendiente…
+                  </p>
+                )}
+
+                {recuperacion === "fallo" && (
+                  <div
+                    className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                    role="alert"
+                  >
+                    <p>No pudimos recuperar tu compra pendiente. Inténtalo de nuevo.</p>
+                    <button
+                      type="button"
+                      className="btn-secondary mt-3"
+                      onClick={() => void recuperarPendiente()}
+                    >
+                      Reintentar
+                    </button>
+                  </div>
+                )}
+
+                {recuperacion === "sesion-expirada" && (
+                  <div
+                    className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                    role="alert"
+                  >
+                    <p>
+                      Tu sesión expiró. Vuelve a ingresar para recuperar tu compra
+                      pendiente.
+                    </p>
+                    <Link to="/ingresar" className="btn-primary mt-3 inline-flex">
+                      Volver a ingresar
+                    </Link>
+                  </div>
+                )}
+
+                {recuperacion === "sin-compra" && (
+                  <div
+                    className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                    role="alert"
+                  >
+                    <p>
+                      Tu compra pendiente ya no está disponible porque la reserva
+                      venció. Puedes volver a seleccionar las sillas para iniciar otra
+                      compra.
+                    </p>
+                    <Link
+                      className="font-semibold underline"
+                      to={`/viajes/${viaje.id_viaje}`}
+                    >
+                      Volver al mapa de sillas
+                    </Link>
+                  </div>
                 )}
               </section>
             )}

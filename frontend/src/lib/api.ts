@@ -1,8 +1,10 @@
 import type {
+  AbandonoCompra,
   Bus,
   Cancelacion,
   Ciudad,
   Compra,
+  CompraPendiente,
   Conductor,
   Cotizacion,
   EstadoViaje,
@@ -218,6 +220,21 @@ export const api = {
     id_viaje: number;
     pasajeros: { nombre: string; documento: string; id_silla: number }[];
   }) => request<Compra>("/compras", { method: "POST", body: data, auth: true }),
+  // El backend responde 200 con la compra activa o con JSON null cuando no hay
+  // ninguna; nunca 404. Cualquier otra forma es una respuesta no válida.
+  getCompraPendiente: async (): Promise<CompraPendiente | null> => {
+    const compra = await request<unknown>("/compras/pendiente", { auth: true });
+    if (compra === null || compra === undefined) return null;
+    if (typeof compra !== "object" || Array.isArray(compra)) {
+      throw new ApiError(502, "La API devolvió una compra pendiente no válida");
+    }
+    return compra as CompraPendiente;
+  },
+  abandonarCompra: (idCompra: number) =>
+    request<AbandonoCompra>(`/compras/${idCompra}/abandonar`, {
+      method: "POST",
+      auth: true,
+    }),
   getMisTiquetes: () => request<Tiquete[]>("/mis-tiquetes", { auth: true }),
 
   // Pagos simulados
