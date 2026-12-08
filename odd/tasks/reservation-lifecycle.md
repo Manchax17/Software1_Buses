@@ -107,15 +107,16 @@ Orden de bloqueos documentado (mismo en todas las rutas): consultivo de usuario 
 
 ## Tasks
 
-- T1 [S1,S2,S16] Diagnóstico, worktree y documento de la feature; ruta: parent; estado: in_progress; commit: 46249bc (base).
-- T2 [S3,S4,S6,S8,S14] Backend: estado `ABANDONADA` + migración `0006`, regla de una compra activa con bloqueo consultivo y vencimiento perezoso, `GET /api/compras/pendiente`, `POST /api/compras/{id}/abandonar`, evaluación F1; ruta: gentle-ai-worker; estado: pending.
-- T3 [S9,S10,S11,S12] Frontend: panel de recuperación, abandono con confirmación, estado «reservada por mí» en el mapa, temporizador desde el backend y refresco al llegar a cero; ruta: gentle-ai-worker; estado: pending.
-- T4 [S15] Pruebas backend de recuperación, abandono, límite global y concurrencia real en PostgreSQL con verificación de filas persistidas; ruta: gentle-ai-worker; estado: pending.
-- T5 [S7,S15] Pruebas Wompi con respuestas controladas: abandono antes del widget, intento abierto, pago pendiente, rechazado, aprobado, confirmación tardía, webhook duplicado, conciliación e incidencia; ruta: gentle-ai-worker; estado: pending.
-- T6 [S15] Pruebas frontend del panel, la confirmación de abandono, el estado propio del mapa y el temporizador; ruta: gentle-ai-worker; estado: pending.
-- T7 [S15] Regresión: suite backend, suite frontend, `tsc --noEmit`, build de producción, validación de migraciones; ruta: parent; estado: pending.
-- T8 [S13,S16] `docs/reservation-lifecycle.md` con diagramas, contratos, estrategia de concurrencia, evaluación de limitación de frecuencia y resultados reales; ruta: parent; estado: pending.
-- T9 [S1] Commits por unidad de trabajo en `fix/reservation-lifecycle`, sin push ni merge; ruta: parent; estado: pending.
+- T1 [S1,S2,S16] Diagnóstico, worktree y documento de la feature; ruta: parent; estado: done; commit: 15e9042 (base 46249bc).
+- T2 [S3,S4,S6,S8,S14] Backend: estado `ABANDONADA` + migración `0006`, regla de una compra activa con bloqueo consultivo y vencimiento perezoso, `GET /api/compras/pendiente`, `POST /api/compras/{id}/abandonar`, evaluación F1; ruta: gentle-ai-worker; estado: done (12 pruebas de ciclo de vida); commit: 15e9042 + corrección a8496db.
+- T3 [S9,S10,S11,S12] Frontend: panel de recuperación, abandono con confirmación, estado «reservada por mí» en el mapa, temporizador desde el backend y refresco al llegar a cero; ruta: gentle-ai-worker + corrección del parent (aviso al entrar directo); estado: done (138 pruebas); commit: ef4ec6c.
+- T4 [S15] Pruebas backend de recuperación, abandono, límite global y concurrencia real en PostgreSQL con verificación de filas persistidas; ruta: gentle-ai-worker; estado: done (18 casos, 8 carreras, sonda de sensibilidad); commit: 2855f70.
+- T5 [S7,S15] Pruebas Wompi con respuestas controladas: abandono antes del widget, intento abierto, pago pendiente, rechazado, aprobado, confirmación tardía, webhook duplicado, conciliación e incidencia; ruta: gentle-ai-worker; estado: done; commit: 2855f70.
+- T6 [S15] Pruebas frontend del panel, la confirmación de abandono, el estado propio del mapa y el temporizador; ruta: gentle-ai-worker; estado: done (10 pruebas nuevas); commit: ef4ec6c.
+- T7 [S15] Regresión: suite backend, suite frontend, `tsc --noEmit`, build de producción, validación de migraciones; ruta: parent; estado: done (backend 534, frontend 138, migraciones probadas).
+- T8 [S13,S16] `docs/reservation-lifecycle.md` con diagramas, contratos, estrategia de concurrencia, evaluación de limitación de frecuencia y resultados reales; ruta: parent; estado: done; commit: 71fd7e2.
+- T9 [S1] Commits por unidad de trabajo en `fix/reservation-lifecycle`, sin push ni merge; ruta: parent; estado: done. Forma de entrega: 6 commits sobre `origin/develop`; el historial de `develop` ya acumula 70+ commits propios respecto de `main`, así que el PR debe apuntar a `develop`, nunca a `main`, y conviene revisarlo por unidades (backend, UI, pruebas, docs).
+
 
 ## Log
 
@@ -126,3 +127,6 @@ Orden de bloqueos documentado (mismo en todas las rutas): consultivo de usuario 
 - L5: `pagar_simulado` (`pagos/service.py:158`) y `iniciar_intento` (`pagos/wompi_intents.py:18`) ya exigen `PENDIENTE_PAGO` y bloquean `compra FOR UPDATE`; `conciliar` (`pagos/wompi_settlement.py:147`) revalida dentro de la transacción y deriva a incidencia y obligación de reembolso cuando la compra o las reservas ya no son válidas. Por eso el estado nuevo `ABANDONADA` se rechaza automáticamente en las tres rutas sin tocarlas, y el Caso F queda cubierto por el mecanismo existente.
 - L6: Decisión de coordinador: no invocar la pasarela durante el abandono (F1.5). Negar la liberación temprana cuando exista un intento Wompi vivo es siempre seguro, evita bloqueos de PostgreSQL durante HTTP externo y delega la resolución en el webhook y la conciliación existentes.
 - L7: Decisión de coordinador: no implementar limitación de frecuencia (S13). La regla de una compra activa ya acota el acaparamiento a cinco sillas por usuario y el límite por IP o en memoria sería esquivable, reiniciable y contrario a S13; se documenta la evaluación y la alternativa (Redis o tabla de cuotas) como limitación pendiente.
+- L8: Revisión nativa RDD (linaje `review-e53beb23e509f2fb`, escalada a `high` por código compartido y contrato nuevo). El refuter corroboró R1-001/R4-001 (evaluar todos los intentos Wompi, no sólo el último) y R3-001 (Caso B: el abandono de una compra `RECHAZADA` debe permitirse). Corrección aplicada en `a8496db`; el validador dirigido aprobó y la autoridad quedó consumida. Hallazgos informativos R3-002, R4-002 y R4-003 quedan como trabajo separado.
+- L9: Resultados reales: suite backend `534 passed` (línea base `504`), frontend `9 archivos / 138 pruebas` (línea base `8 / 128`), `typecheck` y `build` correctos, migración 0006 probada en PostgreSQL descartable, incluida la negativa del downgrade con compras abandonadas. La aprobación nativa cubre el candidato hasta `a8496db`; los commits posteriores son sólo documentación.
+- L10: Defectos preexistentes del entorno encontrados y no ocultados: `python -m pytest -q` no recolecta `tests/test_seed_guard.py` sin `PYTHONPATH` absoluto, y `backend/scripts` no es un paquete importable, lo que rompe dos pruebas de `tests/test_seed_prod.py` en un worktree limpio. Se documentó la invocación correcta para la comparación con la línea base.

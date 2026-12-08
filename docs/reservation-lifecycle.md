@@ -422,6 +422,39 @@ controladas (`Transaction` construida en la prueba).
   y respuestas simuladas de la API.
 - No se construyeron las imágenes Docker en esta rama.
 
+### 11.9 Revisión nativa (RDD)
+
+El switch de RDD estaba activo. El assessment inicial devolvió `medium` / `reviewDue: false`;
+se escaló a `high` en el ítem 3 porque `crear_compra`, `expirar_reservas_vencidas` y
+`EstadoCompra` son código compartido por flujos que la solicitud no nombra (job de
+expiración, escenarios de semilla, rutas de pago existentes) y porque `POST /compras` gana
+un código de error nuevo.
+
+Resultado: linaje `review-e53beb23e509f2fb`, tres lentes (`review-risk`,
+`review-resilience`, `review-reliability`), refuter y validador dirigido.
+
+- **Refuter** corroboró tres hallazgos CRÍTICOS: R1-001 y R4-001 (evaluar sólo el intento
+  Wompi más reciente puede ocultar una referencia anterior todavía cobrable) y R3-001 (el
+  abandono de una compra `RECHAZADA` devolvía `409`, contra el Caso B).
+- **Corrección aplicada** (commit `fix(purchases): evaluate every Wompi attempt and keep
+  terminal states abandonable`): se evalúan todos los intentos y las compras ya terminales
+  responden `200` sin escribir. El refuter de R1/R4 describía un escenario que el esquema
+  actual hace inalcanzable (el índice parcial es único por compra porque `estado_financiero`
+  sólo admite los tres valores "vivos"), pero la consulta se corrigió igual para que la
+  protección no dependa de esa restricción.
+- **Validador dirigido**: aprobado. La autoridad quedó consumida por la confirmación exacta.
+
+Hallazgos informativos posteriores a la aprobación, no bloqueantes y no aplicados en este
+candidato (trabajo separado):
+
+- R3-002 / R4-002: la salida idempotente temprana de `abandonar_compra` no confirma la
+  transacción, así que descarta las escrituras del vencimiento perezoso de esa misma
+  petición. No expone estado incorrecto (la vigencia se decide por fecha real y el
+  planificador vuelve a marcarlas), pero desaprovecha trabajo y retiene el bloqueo hasta el
+  cierre de la sesión.
+- R4-003: en el `409 compra_activa_existente`, si la recarga de la compra pendiente falla
+  (red, 500 o sesión vencida), el checkout no muestra ninguna explicación.
+
 ## 12. Limitaciones y escenarios no verificados
 
 1. **Limitación de frecuencia**: evaluada y no implementada (sección 10). La alternativa
