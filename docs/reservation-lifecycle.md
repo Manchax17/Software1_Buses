@@ -331,7 +331,7 @@ cd backend && PYTHONPATH=$PWD/scripts .venv/bin/python -m pytest -q
 
 | Medición | Línea base (`46249bc`, copia limpia) | Rama `fix/reservation-lifecycle` |
 |---|---|---|
-| Suite backend completa | 504 passed | 537 passed (0 fallos) |
+| Suite backend completa | 504 passed | 538 passed (0 fallos) |
 | Suite frontend (`npm test`) | 8 archivos / 128 pruebas | 9 archivos / 143 pruebas |
 | `npm run typecheck` | sin errores | sin errores |
 | `npm run build` | correcto | correcto |
@@ -340,9 +340,9 @@ cd backend && PYTHONPATH=$PWD/scripts .venv/bin/python -m pytest -q
 
 | Comando | Resultado |
 |---|---|
-| `pytest -q tests/test_reservation_lifecycle.py` | 14 passed |
+| `pytest -q tests/test_reservation_lifecycle.py` | 15 passed |
 | `pytest -q tests/test_reservation_concurrency.py` | 19 passed (una de ellas repite la carrera 6 veces) |
-| `pytest -q tests/test_wompi_intents.py tests/test_reservation_lifecycle.py` | 26 passed |
+| `pytest -q tests/test_wompi_intents.py tests/test_reservation_lifecycle.py` | 27 passed |
 | `pytest -q tests/test_seed_escenarios.py` | 2 passed |
 | `pytest -q tests/test_ventas.py` | 13 passed |
 | `pytest -q tests/test_integration_postgres.py -k migracion` | 1 passed |
@@ -510,11 +510,52 @@ a una compra legítima. Se corrigió volviendo a decidir la compra activa con la
 vencimiento y la ocupación de sillas. Regresión: el vencimiento perezoso se retrasa para
 simular la espera de bloqueos; sin la corrección la prueba devuelve `409` y con ella `201`.
 
+## 11.11 Estado de la revisión del candidato definitivo
+
+La aprobación de 11.9 quedó consumida y **no cubre** los cambios posteriores. Sobre ellos se
+abrió un linaje nuevo y acotado (`review-152b7073985cbb08`, rango `801390a..e3955e0`, tres
+lentes `risk`/`resilience`/`reliability`, 7 archivos, 660 líneas).
+
+- Los tres revisores corrieron y el refuter corroboró dos hallazgos CRÍTICOS con la misma
+  causa: la compra activa se decidía con el corte del vencimiento en vez de con la hora real.
+- Se aplicó **una** corrección acotada (70 líneas de diff declaradas): volver a decidir con
+  `datetime.now(UTC)`, con prueba de regresión que sin la corrección devuelve `409` y con ella `201`.
+- El validador dirigido **aprobó** y la autoridad quedó consumida por la confirmación exacta.
+
+Hallazgo informativo posterior, no bloqueante y aceptado como coste explícito del diseño:
+
+- R4-002: `crear_compra` ejecuta ahora una pasada global de vencimiento, así que con un
+  atraso grande de compras vencidas las creaciones de usuarios no relacionados pueden
+  serializarse en ese conjunto. Es el precio de eliminar el ciclo de bloqueos (7.2) y está
+  acotado por el planificador, que mantiene el atraso cerca de cero cada 60 s.
+
 ## 12. Limitaciones y escenarios no verificados
 
 1. **Limitación de frecuencia**: evaluada y no implementada (sección 10). La alternativa
    concreta es un contador por usuario en Redis con ventana deslizante, o una tabla de
    cuotas con limpieza periódica, aplicado sólo a `POST /compras`.
+2. **Serialización temporal de creaciones por la pasada global de vencimiento**
+   (aceptada explícitamente como limitación de escalabilidad del alcance actual; no se
+   optimiza en esta corrección). Condiciones en las que puede manifestarse:
+   - `crear_compra` ejecuta una sola pasada de vencimiento que bloquea **todas** las
+     compras `PENDIENTE_PAGO` con reservas vencidas, en orden ascendente de `id_compra`,
+     y lo hace en cada creación de compra;
+   - el atraso de esas filas crece si el planificador está desactivado
+     (`SCHEDULER_ENABLED=false`, como en la suite de pruebas), si se retrasa o si hay un
+     pico de compras que vencen a la vez (por ejemplo, muchas reservas creadas en el mismo
+     minuto de una promoción);
+   - con atraso distinto de cero, dos creaciones de usuarios y viajes **no relacionados**
+     pueden esperar por las mismas filas vencidas: la latencia de `POST /compras` crece con
+     el tamaño de ese atraso, no con la disponibilidad de sillas;
+   - con el planificador activo cada 60 s el atraso normal es cero, así que la creación
+     habitual no paga contención adicional;
+   - no afecta a lecturas, pagos, conciliación ni abandono de una compra concreta (el
+     abandono bloquea sólo su propia fila);
+   - no se midió bajo carga: no hay prueba de rendimiento ni de latencia en este alcance.
+
+   Si alguna vez importara, las salidas serían acotar la pasada (paginación por keyset o
+   `LIMIT`) o mover el vencimiento a un worker dedicado y dejar la creación como lectura;
+   ambas quedan **fuera** del alcance de esta corrección.
 2. **Carreras con reintentos del planificador**: el planificador mantiene
    `max_instances=1` y `coalesce=True`; no se probó un despliegue con varios procesos donde
    cada uno ejecute su propio planificador. La regla no depende de ello, porque el
