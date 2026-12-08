@@ -577,3 +577,68 @@ Hallazgo informativo posterior, no bloqueante y aceptado como coste explícito d
    de seguridad es la expiración de diez minutos.
 8. **Sin push, sin merge, sin despliegue**: la rama queda local, según las restricciones.
 
+
+## 13. Recuperación global de la compra pendiente (mejora de interfaz)
+
+La compra pendiente dejó de estar accesible sólo desde el mapa de sillas: ahora se
+consulta, se recupera y se abandona desde cualquier punto del portal de clientes. Es una
+mejora **exclusivamente de interfaz**: no añade endpoints, migraciones, bloqueos ni lógica
+financiera, y reutiliza el contrato ya descrito en la sección 6.
+
+### 13.1 Una sola consulta
+
+`GET /api/compras/pendiente` se consulta desde un único hook
+(`frontend/src/lib/usePendingPurchase.ts`) con la clave `PENDING_PURCHASE_KEY`. La cabecera,
+Mis tiquetes, el detalle del viaje y el checkout consumen ese hook: ninguno emite su propia
+petición, de modo que no pueden mostrar estados contradictorios.
+
+- Sin sesión no se consulta (`enabled` sólo con token guardado).
+- Sin compra activa **no hay sondeo**: el intervalo de 30 s se activa únicamente cuando el
+  backend confirma una compra viva, y la frescura se mantiene en 15 s como el resto del
+  cliente.
+- El refresco al recuperar el foco se pide explícitamente para esta consulta, porque el
+  `QueryClient` global lo desactiva.
+- El temporizador sigue siendo local y derivado de `fecha_hora_expiracion`; al llegar a cero
+  se consulta el estado real. Navegar, recargar o recuperar la compra no reinicia los diez
+  minutos.
+
+### 13.2 Puntos de acceso
+
+| Superficie | Qué hace |
+|---|---|
+| Cabecera compartida | Indicador compacto (reloj) sólo con compra activa; abre un panel con ruta, salida, sillas, pasajeros, total y tiempo restante, con «Continuar con el pago» y «Abandonar compra». Existe también dentro del menú móvil. Sin compra no se renderiza nada. |
+| Mis tiquetes | Dos pestañas accesibles, «Compras pendientes» y «Tiquetes adquiridos». La pestaña de pendientes reutiliza el mismo aviso y **nunca** usa la tarjeta de tiquete: sin insignia de estado de tiquete, sin QR, sin comprobante ni documento de viaje. La pestaña de tiquetes conserva íntegras las tarjetas, la cotización y la cancelación. |
+| Detalle del viaje y checkout | Si hay compra viva, se muestra el resumen **antes** de pedir datos de pasajeros o de crear otra reserva, con continuar, abandonar y «Seguir consultando viajes». Cerrar no crea ni abandona nada. |
+
+### 13.3 Sesión, sincronización y errores
+
+- Al cerrar sesión o cambiar de usuario se descarta la consulta cacheada
+  (`removeQueries`), de modo que nunca se muestra la compra del usuario anterior. La
+  limpieza se monta en la cabecera compartida porque el indicador se desmonta justo al
+  terminar la sesión.
+- La sincronización entre pestañas escucha el evento `storage` de las claves de sesión ya
+  existentes; **no** se añade ninguna clave nueva ni se persisten datos de la compra.
+- Un error de consulta nunca se interpreta como «no hay compra pendiente»: se muestra el
+  motivo con reintento, y `401/403` se trata como sesión expirada con salida a `/ingresar`.
+- Si la compra deja de estar activa mientras se consulta (vencida, pagada o abandonada en
+  otra pestaña) se informa explícitamente.
+
+### 13.4 Garantías financieras conservadas
+
+La mejora no toca ninguna garantía previa:
+
+- el abandono sigue siendo `POST /api/compras/{id}/abandonar`, sin endpoints alternativos y
+  sin liberar sillas desde el navegador;
+- el botón de abandono sigue habilitado sólo cuando el backend lo autoriza, y con un intento
+  Wompi vivo se muestra el motivo y **no** se presenta el abandono como exitoso;
+- el `409 compra_activa_existente` se conserva como respaldo transaccional: la comprobación
+  anticipada del frontend es sólo experiencia de usuario;
+- no se modifican conciliación, webhooks, reembolsos ni emisión de tiquetes.
+
+### 13.5 Pruebas de la mejora
+
+Suite `frontend/src/test/pending-purchase-visibility.test.tsx` (22 pruebas) más las suites
+previas: frontend **10 archivos / 165 pruebas**, `typecheck` y `build` correctos. Backend sin
+cambios: 538 pruebas siguen siendo la referencia del ciclo de vida. No se ejecutaron pruebas
+de navegador real ni de viewport móvil: la verificación de la variante móvil es sobre el DOM
+de jsdom.
