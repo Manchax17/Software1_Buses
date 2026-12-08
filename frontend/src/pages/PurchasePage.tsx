@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -33,6 +33,16 @@ import type { Compra, Pago, ViajeDetalle, WompiInicio } from "../lib/types";
 // La compra en curso se crea aquí o se recupera de GET /compras/pendiente; en
 // el segundo caso el backend ya entrega fecha_hora_expiracion.
 type CompraEnCurso = Compra & { fecha_hora_expiracion?: string };
+
+// R4-003: desenlace de la recuperación explícita de la compra pendiente cuando
+// el backend responde `compra_activa_existente`. Cada estado tiene una salida
+// visible; ninguno abandona ni crea una compra.
+type EstadoRecuperacion =
+  | "inactivo"
+  | "recuperando"
+  | "fallo"
+  | "sesion-expirada"
+  | "sin-compra";
 
 const compraSchema = z.object({
   pasajeros: z
@@ -319,6 +329,7 @@ function PurchaseCheckout({
   const [pago, setPago] = useState<Pago | null>(null);
   const [metodo, setMetodo] = useState<Metodo>("TARJETA");
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [recuperacion, setRecuperacion] = useState<EstadoRecuperacion>("inactivo");
 
   // El identificador de la compra nunca se guarda en el navegador: el backend
   // es la única fuente de verdad sobre la compra activa del usuario.
@@ -385,6 +396,27 @@ function PurchaseCheckout({
     },
   });
 
+  // R4-003: el 409 `compra_activa_existente` se resuelve consultando de nuevo
+  // la compra pendiente con un estado propio. Nunca abandona ni crea nada, y
+  // tampoco reinicia la expiración: sólo lee el estado real del backend.
+  const recuperarPendiente = useCallback(async () => {
+    setRecuperacion("recuperando");
+    try {
+      const compraPendiente = await api.getCompraPendiente();
+      queryClient.setQueryData(PENDING_PURCHASE_KEY, compraPendiente);
+      setRecuperacion(compraPendiente ? "inactivo" : "sin-compra");
+    } catch (failure) {
+      // Una sesión vencida necesita volver a ingresar; cualquier otro fallo
+      // (red, 5xx, cuerpo inválido) se puede reintentar sin crear una compra.
+      setRecuperacion(
+        failure instanceof ApiError &&
+          (failure.status === 401 || failure.status === 403)
+          ? "sesion-expirada"
+          : "fallo",
+      );
+    }
+  }, [queryClient]);
+
   const compraMutation = useMutation({
     mutationFn: api.createCompra,
     onSuccess: (data) => {
@@ -395,12 +427,14 @@ function PurchaseCheckout({
     onError: async (error, submission) => {
       if (!(error instanceof ApiError) || error.status !== 409) return;
 
-      // C3: el usuario ya tiene una compra activa. Se recupera su estado real
-      // en lugar de mostrarlo como un error crudo o tratarlo como conflicto de
-      // sillas.
+      // C3: el usuario ya tiene una compra activa. Se consulta de nuevo su
+      // estado real en lugar de mostrarlo como un error crudo o tratarlo como
+      // conflicto de sillas. R4-003: la recuperación es explícita y su
+      // resultado siempre es visible, incluido el fallo.
       if (error.code === "compra_activa_existente") {
         setConflictingIds([]);
-        await queryClient.refetchQueries({ queryKey: PENDING_PURCHASE_KEY });
+        setSelectionError(null);
+        await recuperarPendiente();
         return;
       }
 
@@ -759,6 +793,62 @@ function PurchaseCheckout({
                   <p className="mt-4 text-sm font-medium text-red-600" role="alert">
                     {selectionError}
                   </p>
+                )}
+
+                {recuperacion === "recuperando" && (
+                  <p className="mt-4 text-sm font-medium text-slate-600" role="status">
+                    Recuperando tu compra pendiente…
+                  </p>
+                )}
+
+                {recuperacion === "fallo" && (
+                  <div
+                    className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                    role="alert"
+                  >
+                    <p>No pudimos recuperar tu compra pendiente. Inténtalo de nuevo.</p>
+                    <button
+                      type="button"
+                      className="btn-secondary mt-3"
+                      onClick={() => void recuperarPendiente()}
+                    >
+                      Reintentar
+                    </button>
+                  </div>
+                )}
+
+                {recuperacion === "sesion-expirada" && (
+                  <div
+                    className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                    role="alert"
+                  >
+                    <p>
+                      Tu sesión expiró. Vuelve a ingresar para recuperar tu compra
+                      pendiente.
+                    </p>
+                    <Link to="/ingresar" className="btn-primary mt-3 inline-flex">
+                      Volver a ingresar
+                    </Link>
+                  </div>
+                )}
+
+                {recuperacion === "sin-compra" && (
+                  <div
+                    className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                    role="alert"
+                  >
+                    <p>
+                      Tu compra pendiente ya no está disponible porque la reserva
+                      venció. Puedes volver a seleccionar las sillas para iniciar otra
+                      compra.
+                    </p>
+                    <Link
+                      className="font-semibold underline"
+                      to={`/viajes/${viaje.id_viaje}`}
+                    >
+                      Volver al mapa de sillas
+                    </Link>
+                  </div>
                 )}
               </section>
             )}

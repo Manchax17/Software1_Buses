@@ -117,6 +117,9 @@ const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
 let pendiente: CompraPendiente | null;
 let viajeDetalle: ViajeDetalle;
 let crearCompra: () => Response;
+// Permite sustituir la respuesta de GET /compras/pendiente en una prueba
+// concreta (fallo de red, 5xx o sesión expirada).
+let respuestaPendiente: (() => Response) | null;
 
 function calls(method: string, path: string) {
   return fetchMock.mock.calls.filter(
@@ -131,11 +134,14 @@ beforeEach(() => {
   pendiente = compraPendiente;
   viajeDetalle = viaje;
   crearCompra = () => response({ detail: "No esperado" }, 500);
+  respuestaPendiente = null;
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url, init) => {
     const method = init?.method ?? "GET";
     if (url === "/api/viajes/1" && method === "GET") return response(viajeDetalle);
-    if (url === "/api/compras/pendiente" && method === "GET") return pendienteResponse(pendiente);
+    if (url === "/api/compras/pendiente" && method === "GET") {
+      return respuestaPendiente ? respuestaPendiente() : pendienteResponse(pendiente);
+    }
     if (url === "/api/compras/55/abandonar" && method === "POST") {
       pendiente = null;
       return response(abandono);
@@ -326,6 +332,132 @@ it("cambia al aviso cuando el backend responde compra_activa_existente", async (
   expect(screen.queryByText(/Continúa o abandónala/)).not.toBeInTheDocument();
   expect(screen.queryByText(/No fue posible crear la reserva/)).not.toBeInTheDocument();
   expect(calls("POST", "/api/compras")).toHaveLength(1);
+});
+
+// R4-003: el 409 de compra activa ya no se resuelve con un refetch silencioso.
+const conflictoCompraActiva = () =>
+  response(
+    {
+      detail: "Ya tienes una compra pendiente (55). Continúa o abandónala antes de crear otra.",
+      code: "compra_activa_existente",
+    },
+    409,
+  );
+
+const RECUPERACION_FALLIDA =
+  "No pudimos recuperar tu compra pendiente. Inténtalo de nuevo.";
+
+async function prepararCompra() {
+  open("/compra?id_viaje=1&sillas=1");
+  await screen.findByText("Pasajero 1");
+  fireEvent.change(screen.getByLabelText("Nombre completo"), {
+    target: { value: "Ana Prueba" },
+  });
+  fireEvent.change(screen.getByLabelText("Documento de identidad"), {
+    target: { value: "12345678" },
+  });
+}
+
+function reservar() {
+  fireEvent.click(screen.getByRole("button", { name: "Reservar sillas y continuar" }));
+}
+
+it("recupera la compra pendiente tras el 409 y nunca crea una segunda compra", async () => {
+  pendiente = null;
+  crearCompra = conflictoCompraActiva;
+  await prepararCompra();
+  // El backend sí tiene la compra; la recuperación la obtiene recién ahora.
+  pendiente = compraPendiente;
+  reservar();
+
+  const section = await screen.findByRole("region", { name: AVISO });
+  expect(within(section).getByText("Pamplona → Cúcuta")).toBeVisible();
+  expect(within(section).getByText("01, 02")).toBeVisible();
+  // Sin mensaje de error: la recuperación fue explícita y exitosa.
+  expect(screen.queryByText(RECUPERACION_FALLIDA)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Continúa o abandónala/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/No fue posible crear la reserva/)).not.toBeInTheDocument();
+  expect(calls("GET", "/api/compras/pendiente")).toHaveLength(2);
+  expect(calls("POST", "/api/compras")).toHaveLength(1);
+  expect(calls("POST", "/api/compras/55/abandonar")).toHaveLength(0);
+});
+
+it("muestra el fallo de red al recuperar y reintenta sólo la consulta de la compra", async () => {
+  pendiente = null;
+  crearCompra = conflictoCompraActiva;
+  await prepararCompra();
+  respuestaPendiente = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  reservar();
+
+  expect(await screen.findByText(RECUPERACION_FALLIDA)).toBeVisible();
+  expect(calls("GET", "/api/compras/pendiente")).toHaveLength(2);
+  expect(calls("POST", "/api/compras")).toHaveLength(1);
+  expect(calls("POST", "/api/compras/55/abandonar")).toHaveLength(0);
+
+  // «Reintentar» repite únicamente la recuperación: nunca la creación.
+  respuestaPendiente = null;
+  pendiente = compraPendiente;
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+
+  const section = await screen.findByRole("region", { name: AVISO });
+  expect(within(section).getByText("Pamplona → Cúcuta")).toBeVisible();
+  expect(screen.queryByText(RECUPERACION_FALLIDA)).not.toBeInTheDocument();
+  expect(calls("GET", "/api/compras/pendiente")).toHaveLength(3);
+  expect(calls("POST", "/api/compras")).toHaveLength(1);
+  expect(calls("POST", "/api/compras/55/abandonar")).toHaveLength(0);
+});
+
+it("informa el error del servidor al recuperar la compra pendiente", async () => {
+  pendiente = null;
+  crearCompra = conflictoCompraActiva;
+  await prepararCompra();
+  respuestaPendiente = () => response({ detail: "Fallo interno" }, 500);
+  reservar();
+
+  expect(await screen.findByText(RECUPERACION_FALLIDA)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: AVISO })).not.toBeInTheDocument();
+  expect(calls("POST", "/api/compras")).toHaveLength(1);
+  expect(calls("POST", "/api/compras/55/abandonar")).toHaveLength(0);
+});
+
+it("pide volver a ingresar cuando la recuperación devuelve sesión expirada", async () => {
+  pendiente = null;
+  crearCompra = conflictoCompraActiva;
+  await prepararCompra();
+  respuestaPendiente = () => response({ detail: "Sesión expirada" }, 401);
+  reservar();
+
+  expect(
+    await screen.findByText(
+      "Tu sesión expiró. Vuelve a ingresar para recuperar tu compra pendiente.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Volver a ingresar" })).toHaveAttribute(
+    "href",
+    "/ingresar",
+  );
+  expect(calls("POST", "/api/compras")).toHaveLength(1);
+  expect(calls("POST", "/api/compras/55/abandonar")).toHaveLength(0);
+});
+
+it("avisa cuando la compra pendiente ya no existe y deja volver a elegir sillas", async () => {
+  pendiente = null;
+  crearCompra = conflictoCompraActiva;
+  await prepararCompra();
+  reservar();
+
+  expect(
+    await screen.findByText(/Tu compra pendiente ya no está disponible/),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Volver al mapa de sillas" })).toHaveAttribute(
+    "href",
+    "/viajes/1",
+  );
+  expect(calls("POST", "/api/compras")).toHaveLength(1);
+  expect(calls("POST", "/api/compras/55/abandonar")).toHaveLength(0);
 });
 
 // Comportamiento previo del checkout que comparte el contador con el aviso.
