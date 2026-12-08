@@ -4,9 +4,13 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { ErrorState, LoadingState } from "../components/Feedback";
 import { ClockIcon, SeatIcon } from "../components/Icons";
+import {
+  PENDING_PURCHASE_KEY,
+  PendingPurchaseNotice,
+} from "../components/PendingPurchaseNotice";
 import { SearchSummary } from "../components/SearchSummary";
 import { SeatMap } from "../components/SeatMap";
-import { api } from "../lib/api";
+import { api, getStoredToken } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import {
   formatTripAmount,
@@ -26,12 +30,24 @@ export function TripDetailPage() {
   });
   const selectedIds = selection.tripId === viajeId ? selection.ids : [];
   const select = (ids: number[]) => setSelection({ tripId: viajeId, ids });
+  const [compraAbandonada, setCompraAbandonada] = useState<number | null>(null);
 
   const viajeQuery = useQuery({
     queryKey: ["viaje", viajeId],
     queryFn: () => api.getViaje(viajeId),
     enabled: Number.isFinite(viajeId) && viajeId > 0,
   });
+  // S9: al volver a la selección de sillas se consulta la compra activa real.
+  // Sin sesión no puede existir una compra propia, así que no se consulta.
+  const pendienteQuery = useQuery({
+    queryKey: PENDING_PURCHASE_KEY,
+    queryFn: api.getCompraPendiente,
+    enabled: Boolean(getStoredToken()),
+  });
+  const pendiente =
+    pendienteQuery.data && pendienteQuery.data.id_compra !== compraAbandonada
+      ? pendienteQuery.data
+      : null;
   const refreshClock = useDepartureClock(viajeQuery.data?.fecha_hora_salida);
 
   if (!Number.isFinite(viajeId) || viajeId <= 0) {
@@ -65,6 +81,14 @@ export function TripDetailPage() {
   }
 
   const viaje = viajeQuery.data;
+  // Las reservas propias sólo se marcan en el mapa del viaje al que pertenecen:
+  // los ids de silla son relativos a cada viaje.
+  const ownSeatIds =
+    pendiente && pendiente.id_viaje === viaje.id_viaje
+      ? pendiente.reservas.map((reserva) => reserva.id_silla)
+      : [];
+  // Una compra activa impide iniciar otra selección (S3, S9).
+  const sinNuevaSeleccion = Boolean(pendiente);
   const purchaseBlock = tripPurchaseBlock(viaje) ??
     (viajeQuery.isError ? "No se pudo actualizar la disponibilidad." : null);
   const unavailableIds = unavailableSeatIds(viaje, selectedIds);
@@ -73,7 +97,7 @@ export function TripDetailPage() {
   const total = formatTripAmount(viaje.tarifa_base, selectedSeats.length);
 
   const toggleSeat = (id: number) => {
-    if (tripPurchaseBlock(viaje)) {
+    if (tripPurchaseBlock(viaje) || sinNuevaSeleccion) {
       refreshClock();
       return;
     }
@@ -85,7 +109,7 @@ export function TripDetailPage() {
   };
 
   const continueToPurchase = () => {
-    if (tripPurchaseBlock(viaje)) {
+    if (tripPurchaseBlock(viaje) || sinNuevaSeleccion) {
       refreshClock();
       return;
     }
@@ -102,6 +126,16 @@ export function TripDetailPage() {
         extra={`Bus ${viaje.placa_bus} · ${viaje.capacidad_bus} sillas`}
         modifyTo="/viajes"
       />
+
+      {pendiente && (
+        <div className="mt-7">
+          <PendingPurchaseNotice
+            compra={pendiente}
+            onContinue={() => navigate(`/compra?id_viaje=${pendiente.id_viaje}&continuar=1`)}
+            onAbandoned={(abandono) => setCompraAbandonada(abandono.id_compra)}
+          />
+        </div>
+      )}
 
       <div className="mt-7">
         <h1 className="section-title">Selecciona tus sillas</h1>
@@ -128,7 +162,12 @@ export function TripDetailPage() {
           <SeatMap
             sillas={viaje.sillas}
             selectedIds={validIds}
-            onToggle={purchaseBlock ? undefined : (silla) => toggleSeat(silla.id_silla)}
+            ownSeatIds={ownSeatIds}
+            onToggle={
+              purchaseBlock || sinNuevaSeleccion
+                ? undefined
+                : (silla) => toggleSeat(silla.id_silla)
+            }
             maxSelectable={MAX_SEATS}
           />
         </section>
@@ -175,7 +214,7 @@ export function TripDetailPage() {
           <button
             type="button"
             className="btn-primary mt-5 w-full"
-            disabled={!validIds.length || !!purchaseBlock || viajeQuery.isFetching || unavailableIds.length > 0}
+            disabled={!validIds.length || !!purchaseBlock || viajeQuery.isFetching || unavailableIds.length > 0 || sinNuevaSeleccion}
             onClick={continueToPurchase}
           >
             Continuar al pago

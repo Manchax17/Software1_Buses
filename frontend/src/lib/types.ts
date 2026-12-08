@@ -11,7 +11,8 @@ export type EstadoCompra =
   | "PENDIENTE_PAGO"
   | "PAGADA"
   | "RECHAZADA"
-  | "EXPIRADA";
+  | "EXPIRADA"
+  | "ABANDONADA";
 export type EstadoReserva = "ACTIVA" | "CONFIRMADA" | "LIBERADA" | "EXPIRADA";
 export type EstadoTiquete = "VENDIDO" | "CANCELADO";
 export type EstadoPago = "PENDIENTE" | "APROBADO" | "RECHAZADO";
@@ -30,6 +31,9 @@ export type EstadoSillaMapa =
   | "RESERVADA"
   | "OCUPADA"
   | "INHABILITADA";
+// "PROPIA" sólo existe en la interfaz: el backend nunca envía ese estado, se
+// deriva de las reservas de la compra pendiente del propio usuario.
+export type SillaEstadoVisual = EstadoSillaMapa | "PROPIA";
 
 export interface Usuario {
   id_usuario: number;
@@ -133,6 +137,34 @@ export interface Compra {
   id_viaje: number;
   pasajeros: Pasajero[];
   reservas: Reserva[];
+}
+
+export type EstadoFinancieroCompra =
+  | "PENDIENTE"
+  | "APROBADO"
+  | "RECHAZADO"
+  | "CONCILIACION_MANUAL";
+
+// Compra activa del usuario según GET /api/compras/pendiente.
+export interface CompraPendiente extends Compra {
+  origen: string;
+  destino: string;
+  fecha_hora_salida: string;
+  fecha_hora_expiracion: string;
+  estado_financiero: EstadoFinancieroCompra | null;
+  puede_continuar: boolean;
+  puede_abandonar: boolean;
+  motivo_no_abandonable: string | null;
+}
+
+// Resultado de POST /api/compras/{id_compra}/abandonar.
+export interface AbandonoCompra {
+  id_compra: number;
+  estado: EstadoCompra;
+  abandonada: boolean;
+  sillas_liberadas: number[];
+  fecha_hora_abandono: string | null;
+  mensaje: string;
 }
 
 export interface Tiquete {

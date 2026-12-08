@@ -12,8 +12,14 @@ import {
   ClockIcon,
   SeatIcon,
 } from "../components/Icons";
+import {
+  PENDING_PURCHASE_KEY,
+  PendingPurchaseNotice,
+  formatRemainingTime,
+  usePurchaseCountdown,
+} from "../components/PendingPurchaseNotice";
 import { SearchSummary } from "../components/SearchSummary";
-import { api, ApiError, wompiConfiguracion } from "../lib/api";
+import { api, ApiError, getStoredToken, wompiConfiguracion } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import {
   formatTripAmount,
@@ -23,6 +29,10 @@ import {
   useDepartureClock,
 } from "../lib/tripAvailability";
 import type { Compra, Pago, ViajeDetalle, WompiInicio } from "../lib/types";
+
+// La compra en curso se crea aquí o se recupera de GET /compras/pendiente; en
+// el segundo caso el backend ya entrega fecha_hora_expiracion.
+type CompraEnCurso = Compra & { fecha_hora_expiracion?: string };
 
 const compraSchema = z.object({
   pasajeros: z
@@ -264,30 +274,6 @@ function WompiSandboxPanel({ idCompra }: { idCompra: number }) {
   );
 }
 
-function useCountdown(expiration: string | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!expiration) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [expiration]);
-
-  if (!expiration) return 0;
-  return Math.max(
-    0,
-    Math.floor((new Date(expiration).getTime() - now) / 1000),
-  );
-}
-
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-    .toString()
-    .padStart(2, "0");
-  const remaining = (seconds % 60).toString().padStart(2, "0");
-  return `${minutes}:${remaining}`;
-}
-
 function parseSeatIds(value: string): number[] | null {
   if (!value) return [];
   const ids = value.split(",").map(Number);
@@ -300,26 +286,69 @@ export function PurchasePage() {
   const [searchParams] = useSearchParams();
   const viajeId = Number(searchParams.get("id_viaje"));
   const sillasParam = searchParams.get("sillas") ?? "";
-  return <PurchaseCheckout key={`${viajeId}:${sillasParam}`} viajeId={viajeId} sillasParam={sillasParam} />;
+  // `continuar=1` sólo lo genera el botón «Continuar con el pago» del aviso de
+  // compra pendiente: expresa una intención de navegación, nunca una identidad.
+  const continuarDirecto = searchParams.get("continuar") === "1";
+  return (
+    <PurchaseCheckout
+      key={`${viajeId}:${sillasParam}`}
+      viajeId={viajeId}
+      sillasParam={sillasParam}
+      continuarDirecto={continuarDirecto}
+    />
+  );
 }
 
-function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasParam: string }) {
+function PurchaseCheckout({
+  viajeId,
+  sillasParam,
+  continuarDirecto,
+}: {
+  viajeId: number;
+  sillasParam: string;
+  continuarDirecto: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const viajeKey = ["viaje", viajeId] as const;
 
   const [selectedIds, setSelectedIds] = useState(() => parseSeatIds(sillasParam));
   const seatIds = selectedIds ?? [];
   const [conflictingIds, setConflictingIds] = useState<number[]>([]);
-  const [compra, setCompra] = useState<Compra | null>(null);
+  const [compra, setCompra] = useState<CompraEnCurso | null>(null);
+  const [compraAbandonada, setCompraAbandonada] = useState<number | null>(null);
   const [pago, setPago] = useState<Pago | null>(null);
   const [metodo, setMetodo] = useState<Metodo>("TARJETA");
   const [selectionError, setSelectionError] = useState<string | null>(null);
 
+  // El identificador de la compra nunca se guarda en el navegador: el backend
+  // es la única fuente de verdad sobre la compra activa del usuario.
+  const pendienteQuery = useQuery({
+    queryKey: PENDING_PURCHASE_KEY,
+    queryFn: api.getCompraPendiente,
+    enabled: Boolean(getStoredToken()),
+  });
+  const pendiente =
+    pendienteQuery.data && pendienteQuery.data.id_compra !== compraAbandonada
+      ? pendienteQuery.data
+      : null;
+
+  // S9: si el usuario llega al checkout con una compra activa que no creó en
+  // esta sesión (recarga, retroceso o enlace guardado), primero ve el aviso con
+  // las opciones de continuar o abandonar; sólo al continuar se adopta como
+  // compra en curso del checkout. La excepción es la navegación explícita desde
+  // ese mismo aviso, que llega con `continuar=1`.
+  const mostrarAviso = Boolean(pendiente) && !compra && !continuarDirecto;
+  useEffect(() => {
+    if (continuarDirecto && pendiente && !compra) setCompra(pendiente);
+  }, [continuarDirecto, pendiente, compra]);
+
+  const idViaje = compra?.id_viaje ?? viajeId;
+  const viajeKey = ["viaje", idViaje] as const;
+
   const viajeQuery = useQuery({
     queryKey: viajeKey,
-    queryFn: () => api.getViaje(viajeId),
-    enabled: Number.isFinite(viajeId) && viajeId > 0,
+    queryFn: () => api.getViaje(idViaje),
+    enabled: Number.isFinite(idViaje) && idViaje > 0,
     refetchOnMount: "always",
   });
   const refreshClock = useDepartureClock(compra ? undefined : viajeQuery.data?.fecha_hora_salida);
@@ -365,6 +394,15 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     },
     onError: async (error, submission) => {
       if (!(error instanceof ApiError) || error.status !== 409) return;
+
+      // C3: el usuario ya tiene una compra activa. Se recupera su estado real
+      // en lugar de mostrarlo como un error crudo o tratarlo como conflicto de
+      // sillas.
+      if (error.code === "compra_activa_existente") {
+        setConflictingIds([]);
+        await queryClient.refetchQueries({ queryKey: PENDING_PURCHASE_KEY });
+        return;
+      }
 
       const { data, isError } = await viajeQuery.refetch();
       const submittedIds = submission.pasajeros.map((pasajero) => pasajero.id_silla);
@@ -459,13 +497,31 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     },
   });
 
-  const expiration = compra?.reservas[0]?.fecha_hora_expiracion;
-  const remaining = useCountdown(expiration);
+  const expiration = compra?.fecha_hora_expiracion ?? compra?.reservas[0]?.fecha_hora_expiracion;
+  // S12: el contador se calcula con la expiración del backend y, al llegar a
+  // cero, refresca una sola vez el estado real y la disponibilidad.
+  const remaining = usePurchaseCountdown(expiration, compra?.id_viaje);
 
-  if (!Number.isFinite(viajeId) || viajeId <= 0) {
+  if (!Number.isFinite(idViaje) || idViaje <= 0) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <ErrorState message="Falta el identificador del viaje en la URL. Vuelva a buscar un viaje." />
+      </div>
+    );
+  }
+
+  if (mostrarAviso && pendiente) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <PendingPurchaseNotice
+          compra={pendiente}
+          onContinue={() => setCompra(pendiente)}
+          onAbandoned={(abandono) => {
+            setCompraAbandonada(abandono.id_compra);
+            setCompra(null);
+            setPago(null);
+          }}
+        />
       </div>
     );
   }
@@ -513,6 +569,8 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
   };
 
   const onSubmitCompra = (data: CompraForm) => {
+    // Una compra ya activa se continúa, nunca se duplica.
+    if (compra) return;
     const latestTrip = queryClient.getQueryState<ViajeDetalle>(viajeKey);
     if (!latestTrip?.data || latestTrip.fetchStatus === "fetching" || latestTrip.status === "error" ||
         tripPurchaseBlock(latestTrip.data) || unavailableSeatIds(latestTrip.data, seatIds).length) {
@@ -560,7 +618,7 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
               }`}
               aria-live="polite"
             >
-              {formatCountdown(remaining)}
+              {formatRemainingTime(remaining)}
             </p>
           </div>
         </div>
