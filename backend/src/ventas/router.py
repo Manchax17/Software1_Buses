@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from compartido.auth import CurrentUser
 from compartido.database import get_session
 from ventas import service
-from ventas.schemas import CompraCreate, CompraOut, TiqueteOut
+from ventas.schemas import AbandonoOut, CompraCreate, CompraOut, CompraPendienteOut, TiqueteOut
 
 router = APIRouter(tags=["ventas"])
 
@@ -23,6 +23,32 @@ async def crear_compra(
     session: AsyncSession = Depends(get_session),
 ) -> CompraOut:
     return await service.crear_compra(session, user, data)
+
+
+@router.get(
+    "/compras/pendiente",
+    response_model=CompraPendienteOut | None,
+    summary="Consultar la compra activa del usuario autenticado",
+)
+async def obtener_compra_pendiente(
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> CompraPendienteOut | None:
+    # Declarada antes de "/compras/{compra_id}" para que la ruta literal gane.
+    return await service.obtener_compra_pendiente(session, user)
+
+
+@router.post(
+    "/compras/{id_compra}/abandonar",
+    response_model=AbandonoOut,
+    summary="Abandonar una compra no completada y liberar sus sillas",
+)
+async def abandonar_compra(
+    id_compra: int,
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> AbandonoOut:
+    return await service.abandonar_compra(session, id_compra, user)
 
 
 @router.get(

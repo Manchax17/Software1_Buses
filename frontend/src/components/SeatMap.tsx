@@ -1,51 +1,67 @@
-import type { EstadoSillaMapa, SillaMapa } from "../lib/types";
+import type { SillaEstadoVisual, SillaMapa } from "../lib/types";
 
-const SEAT_STYLES: Record<EstadoSillaMapa, string> = {
+const SEAT_STYLES: Record<SillaEstadoVisual, string> = {
   LIBRE:
     "border-emerald-700/20 bg-[#2e8b22] text-white hover:bg-[#25751b] shadow-[0_3px_0_#1d6614]",
   RESERVADA:
     "border-amber-600/20 bg-[#f2b01e] text-navy-950 shadow-[0_3px_0_#c58b0f]",
+  PROPIA:
+    "border-2 border-brand bg-brand-soft text-navy-900",
   OCUPADA:
     "border-red-700/20 bg-[#d64545] text-white shadow-[0_3px_0_#ad2f2f]",
   INHABILITADA:
     "border-slate-300 bg-[#9aa5b1] text-white shadow-[0_3px_0_#7b8794]",
 };
 
-const SEAT_LABELS: Record<EstadoSillaMapa, string> = {
+const SEAT_LABELS: Record<SillaEstadoVisual, string> = {
   LIBRE: "Disponible",
   RESERVADA: "Reservada",
+  PROPIA: "Reservada por ti",
   OCUPADA: "Ocupada",
   INHABILITADA: "Inhabilitada",
 };
 
-const SEAT_ICONS: Record<EstadoSillaMapa, string> = {
+const SEAT_ICONS: Record<SillaEstadoVisual, string> = {
   LIBRE: "○",
   RESERVADA: "◐",
+  PROPIA: "★",
   OCUPADA: "●",
   INHABILITADA: "×",
 };
 
+// El backend nunca envía "PROPIA": se deriva de las reservas de la compra
+// pendiente del propio usuario para distinguirla de una reserva ajena.
+function seatVisualState(
+  silla: SillaMapa,
+  ownSeatIds: number[],
+): SillaEstadoVisual {
+  return ownSeatIds.includes(silla.id_silla) ? "PROPIA" : silla.estado;
+}
+
 type Props = {
   sillas: SillaMapa[];
   selectedIds?: number[];
+  ownSeatIds?: number[];
   onToggle?: (silla: SillaMapa) => void;
   maxSelectable?: number;
 };
 
 function SeatButton({
   silla,
+  estado,
   selected,
   clickable,
   onToggle,
 }: {
   silla: SillaMapa;
+  estado: SillaEstadoVisual;
   selected: boolean;
   clickable: boolean;
   onToggle?: (silla: SillaMapa) => void;
 }) {
   const classes = selected
     ? "border-navy-900 bg-navy-900 text-white shadow-[0_3px_0_#071e34]"
-    : SEAT_STYLES[silla.estado];
+    : SEAT_STYLES[estado];
 
   return (
     <button
@@ -53,10 +69,10 @@ function SeatButton({
       disabled={!clickable}
       onClick={() => onToggle?.(silla)}
       aria-pressed={selected}
-      aria-label={`Silla ${silla.numero}, ${SEAT_LABELS[silla.estado]}${
+      aria-label={`Silla ${silla.numero}, ${SEAT_LABELS[estado]}${
         selected ? ", seleccionada" : ""
       }`}
-      title={`Silla ${silla.numero} · ${SEAT_LABELS[silla.estado]}`}
+      title={`Silla ${silla.numero} · ${SEAT_LABELS[estado]}`}
       className={`relative flex h-12 w-full flex-col items-center justify-center rounded-md border text-xs font-bold transition ${classes} ${
         clickable ? "cursor-pointer" : "cursor-default"
       }`}
@@ -67,7 +83,7 @@ function SeatButton({
         </span>
       )}
       <span className="text-[11px] leading-none opacity-80">
-        {selected ? "✓" : SEAT_ICONS[silla.estado]}
+        {selected ? "✓" : SEAT_ICONS[estado]}
       </span>
       <span className="mt-0.5 text-sm leading-none">{silla.numero}</span>
     </button>
@@ -77,6 +93,7 @@ function SeatButton({
 export function SeatMap({
   sillas,
   selectedIds = [],
+  ownSeatIds = [],
   onToggle,
   maxSelectable = 5,
 }: Props) {
@@ -89,7 +106,7 @@ export function SeatMap({
   return (
     <div>
       <div className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-700">
-        {(Object.keys(SEAT_LABELS) as EstadoSillaMapa[]).map((estado) => (
+        {(Object.keys(SEAT_LABELS) as SillaEstadoVisual[]).map((estado) => (
           <span key={estado} className="inline-flex items-center gap-1.5">
             <span
               className={`inline-flex h-5 w-6 items-center justify-center rounded text-[10px] font-bold ${SEAT_STYLES[estado]}`}
@@ -152,14 +169,16 @@ export function SeatMap({
                   return <div key={`empty-${column}`} aria-hidden="true" />;
                 }
                 const selected = selectedIds.includes(silla.id_silla);
+                const estado = seatVisualState(silla, ownSeatIds);
                 const clickable =
                   Boolean(onToggle) &&
-                  silla.estado === "LIBRE" &&
+                  estado === "LIBRE" &&
                   (!atLimit || selected);
                 return (
                   <SeatButton
                     key={silla.id_silla}
                     silla={silla}
+                    estado={estado}
                     selected={selected}
                     clickable={clickable}
                     onToggle={onToggle}

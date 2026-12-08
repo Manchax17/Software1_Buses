@@ -78,11 +78,24 @@ async def comprobar(data):
 
         p = cases["P"]
         pasajeros = [{"id_silla": p["id_silla"], "nombre": "Pasajero DEMO-ESC", "documento": "DEMO-ESC-CARRERA"}]
+        # C3: un usuario con compra activa no puede iniciar otra. El escenario F
+        # deja una reserva vigente del actor "base" y el actor "p" acaba de crear
+        # una para probar que una compra vencida no bloquea; ambos liberan su
+        # compra con el abandono explícito (S6) antes de competir por una silla.
+        for actor in ("base", "p"):
+            propia = await request("GET", "compras/pendiente", 200, headers=logins[actor])
+            assert propia["puede_abandonar"] and propia["estado"] == "PENDIENTE_PAGO"
+            liberada = await request("POST", f"compras/{propia['id_compra']}/abandonar", 200,
+                                     headers=logins[actor])
+            assert liberada["estado"] == "ABANDONADA" and liberada["sillas_liberadas"]
+            assert await request("GET", "compras/pendiente", 200, headers=logins[actor]) is None
         buyers = ("base", "p")
         competing = await asyncio.gather(*(client.post("compras", headers=logins[actor], json={
             "id_viaje": p["id_viaje"], "pasajeros": pasajeros,
         }) for actor in buyers))
         assert sorted(result.status_code for result in competing) == [201, 409]
+        # El perdedor pierde por la silla, no por el límite de una compra activa.
+        assert {result.json().get("code") for result in competing if result.status_code == 409} == {"conflicto"}
         winner, loser = buyers if competing[0].status_code == 201 else tuple(reversed(buyers))
         compra = next(result.json()["id_compra"] for result in competing if result.status_code == 201)
 

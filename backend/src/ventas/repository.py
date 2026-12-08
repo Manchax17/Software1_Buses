@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased, selectinload
 from cancelaciones.models import Cancelacion
 from compartido.enums import EstadoCompra, EstadoReserva, EstadoSilla, EstadoTiquete
 from despacho.models import Ciudad, Ruta, SillaBus, Viaje
+from pagos.wompi_models import WompiIntento
 from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
 
 
@@ -50,22 +51,24 @@ async def sillas_ocupadas(
 
 
 async def expirar_reservas_vencidas(
-    session: AsyncSession, viaje_id: int | None, now: datetime
+    session: AsyncSession, viaje_id: int | None, now: datetime, *, usuario_id: int | None = None
 ) -> int:
     """Bloquear compras antes de reservas, igual que debe hacer el flujo de pago.
 
     No confirma la transacción ni modifica compras pagadas. None procesa todos
-    los viajes para el planificador.
+    los viajes para el planificador; ``usuario_id`` restringe el vencimiento
+    perezoso a las compras de un usuario (F2) sin cambiar el resto del filtro.
     """
     vencidas = [ReservaSilla.estado == EstadoReserva.ACTIVA,
                 ReservaSilla.fecha_hora_expiracion <= now]
     if viaje_id is not None:
         vencidas.append(ReservaSilla.id_viaje == viaje_id)
+    filtro = [Compra.estado == EstadoCompra.PENDIENTE_PAGO,
+              exists().where(ReservaSilla.id_compra == Compra.id_compra, *vencidas)]
+    if usuario_id is not None:
+        filtro.append(Compra.id_usuario == usuario_id)
     compras = list(await session.scalars(
-        select(Compra).where(
-            Compra.estado == EstadoCompra.PENDIENTE_PAGO,
-            exists().where(ReservaSilla.id_compra == Compra.id_compra, *vencidas),
-        ).order_by(Compra.id_compra).with_for_update()
+        select(Compra).where(*filtro).order_by(Compra.id_compra).with_for_update()
         .execution_options(populate_existing=True)
     ))
     if not compras:
@@ -84,6 +87,64 @@ async def expirar_reservas_vencidas(
         .execution_options(synchronize_session=False)
     )
     return result.rowcount
+
+
+async def get_compra_activa(
+    session: AsyncSession, usuario_id: int, now: datetime
+) -> Compra | None:
+    """Compra activa según C1: PENDIENTE_PAGO con una reserva ACTIVA vigente.
+
+    Con datos históricos duplicados devuelve la de mayor ``id_compra``.
+    """
+    return await session.scalar(
+        select(Compra).where(
+            Compra.id_usuario == usuario_id,
+            Compra.estado == EstadoCompra.PENDIENTE_PAGO,
+            exists().where(
+                ReservaSilla.id_compra == Compra.id_compra,
+                ReservaSilla.estado == EstadoReserva.ACTIVA,
+                ReservaSilla.fecha_hora_expiracion > now,
+            ),
+        ).order_by(Compra.id_compra.desc()).limit(1)
+        .options(selectinload(Compra.pasajeros), selectinload(Compra.reservas))
+        .execution_options(populate_existing=True)
+    )
+
+
+async def get_intentos_wompi(session: AsyncSession, compra_id: int) -> list[WompiIntento]:
+    """Todos los intentos Wompi de la compra.
+
+    Se evalúan todos y no sólo el más reciente: un intento antiguo todavía
+    cobrable no puede quedar oculto por otro posterior (S7 Casos C, D y G).
+    """
+    return list(await session.scalars(
+        select(WompiIntento).where(WompiIntento.id_compra == compra_id)
+        .order_by(WompiIntento.id_intento)
+        .execution_options(populate_existing=True)
+    ))
+
+
+async def compra_tiene_tiquete_vendido(session: AsyncSession, compra_id: int) -> bool:
+    """Un tiquete VENDIDO prueba que la compra ya se convirtió en viaje."""
+    return await session.scalar(
+        select(exists().where(
+            Tiquete.id_compra == compra_id,
+            Tiquete.estado == EstadoTiquete.VENDIDO,
+        ))
+    ) or False
+
+
+async def get_nombres_ruta(session: AsyncSession, id_ruta: int) -> tuple[str, str]:
+    """Municipios de origen y destino de una ruta en una sola consulta."""
+    origen, destino = aliased(Ciudad), aliased(Ciudad)
+    fila = (await session.execute(
+        select(origen.nombre, destino.nombre)
+        .select_from(Ruta)
+        .join(origen, Ruta.id_origen == origen.id_ciudad)
+        .join(destino, Ruta.id_destino == destino.id_ciudad)
+        .where(Ruta.id_ruta == id_ruta)
+    )).one()
+    return fila[0], fila[1]
 
 
 def _tiquetes_query():

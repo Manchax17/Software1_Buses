@@ -216,6 +216,10 @@ beforeEach(() => {
         return json(JSON.parse(localStorage.getItem("transporte_usuario") ?? "null") ?? usuario);
       case "/api/viajes/11":
         return json(detalle);
+      case "/api/compras/pendiente":
+        // El contrato real devuelve null cuando no hay compra activa; sin esta
+        // respuesta válida la consulta compartida quedaría en error.
+        return json(null);
       case "/api/compras":
         return json(compra, 201);
       case "/api/pagos/wompi/iniciar":

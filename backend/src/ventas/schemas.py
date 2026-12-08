@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -52,6 +53,28 @@ class CompraOut(BaseModel):
     id_viaje: int
     pasajeros: list[PasajeroOut]
     reservas: list[ReservaOut]
+
+
+class CompraPendienteOut(CompraOut):
+    """Compra activa recuperable del usuario autenticado (C1)."""
+
+    origen: str
+    destino: str
+    fecha_hora_salida: datetime
+    fecha_hora_expiracion: datetime
+    estado_financiero: Literal["PENDIENTE", "APROBADO", "RECHAZADO", "CONCILIACION_MANUAL"] | None
+    puede_continuar: bool
+    puede_abandonar: bool
+    motivo_no_abandonable: str | None
+
+
+class AbandonoOut(BaseModel):
+    id_compra: int
+    estado: EstadoCompra
+    abandonada: bool
+    sillas_liberadas: list[int]
+    fecha_hora_abandono: datetime | None
+    mensaje: str
 
 
 class TiqueteOut(BaseModel):

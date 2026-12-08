@@ -4,6 +4,8 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 
@@ -17,7 +19,15 @@ import psycopg
 import pytest
 from sqlalchemy.engine import URL
 
-from helpers import PostgresContainer, run_alembic
+from helpers import BACKEND_DIR, PostgresContainer, run_alembic
+
+
+def cabeza_de_migraciones() -> str:
+    """Revisión cabeza real del árbol de migraciones, sin fijarla a mano."""
+
+    return ScriptDirectory.from_config(
+        Config(str(BACKEND_DIR / "alembic.ini"))
+    ).get_current_head()
 
 
 @pytest.mark.integration
@@ -46,7 +56,7 @@ def test_upgrade_preserva_usuario_y_registra_tablas_wompi(monkeypatch, tmp_path)
             before = conn.execute("SELECT * FROM usuario").fetchall()
             run_alembic(async_url, "upgrade head")
             assert conn.execute("SELECT * FROM usuario").fetchall() == before
-            assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0].startswith("0005_wompi")
+            assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == cabeza_de_migraciones()
             tables = {row[0] for row in conn.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
             )}

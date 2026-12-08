@@ -50,6 +50,8 @@ class Compra(Base):
         nullable=False,
         server_default=text("'PENDIENTE_PAGO'"),
     )
+    # Instante del abandono del comprador; NULL mientras la compra siga viva.
+    fecha_hora_abandono: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     pasajeros: Mapped[list["Pasajero"]] = relationship(
         back_populates="compra", cascade="all, delete-orphan"

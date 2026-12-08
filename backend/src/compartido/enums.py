@@ -41,6 +41,8 @@ class EstadoCompra(str, Enum):
     PAGADA = "PAGADA"
     RECHAZADA = "RECHAZADA"
     EXPIRADA = "EXPIRADA"
+    # Abandono del comprador sin pago: distinto de la cancelación de un tiquete.
+    ABANDONADA = "ABANDONADA"
 
 
 class EstadoReserva(str, Enum):
