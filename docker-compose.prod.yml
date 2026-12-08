@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      TZ: America/Bogota
+      PGTZ: America/Bogota
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - app_network
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      DATABASE_HOST: postgres
+      ALEMBIC_DATABASE_URL: ""
+      ENVIRONMENT: production
+      DEBUG: "false"
+      SCHEDULER_ENABLED: "true"
+      FORWARDED_ALLOW_IPS: "172.30.50.10"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8003"
+    networks:
+      - app_network
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_WOMPI_ENABLED: "${VITE_WOMPI_ENABLED:-false}"
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+    networks:
+      app_network:
+        ipv4_address: 172.30.50.10
+
+volumes:
+  postgres_data:
+
+networks:
+  app_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.50.0/24

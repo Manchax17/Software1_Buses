@@ -3,7 +3,8 @@
 **/.env.*
 .env
 .env.*
-
+.env.prod
+.env.prod.*
 # Datos persistentes locales de Docker
 postgres_data/
 
