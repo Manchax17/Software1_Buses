@@ -1,4 +1,4 @@
-"""Bootstrap explícito de una base migrada y calendario de la demo aislada."""
+"""Bootstrap explícito de una base migrada y calendario de la demo aislada o desplegada."""
 
 from __future__ import annotations
 
@@ -337,20 +337,25 @@ async def _plan_calendario(session, plan, ventana, ahora):
 
 async def _ejecutar(args):
     academico = args.modo == "academico"
+    desplegada = args.modo == "demo-desplegada"
+    calendario = academico or desplegada
+    # El modo desplegado nunca recibe --nombre-admin: sus autorizaciones no
+    # crean ni modifican cuentas, así que la tabla usuario jamás se bloquea.
     tablas = ("usuario",) if args.nombre_admin is not None else ()
-    if academico or args.catalogo is not None:
+    if calendario or args.catalogo is not None:
         tablas += ("ciudad", "ruta")
-    if academico:
+    if calendario:
         tablas += ("bus", "silla_bus", "conductor", "viaje")
 
     plan = Plan()
     ventana = None
-    async with seed_context(args.confirmar_base, academic=academico, dry_run=args.dry_run, tables=tablas) as session:
+    async with seed_context(args.confirmar_base, academic=academico, dry_run=args.dry_run,
+                            tables=tablas, deployed_demo=desplegada) as session:
         # Cargar configuración/modelos solo después de la verificación del destino.
         from compartido.utils import utc_now
         from seed_operativa import COLOMBIA, rutas_academicas
 
-        if academico:
+        if calendario:
             ahora = utc_now()
             ventana = args.fecha_inicio, args.fecha_inicio + timedelta(days=args.dias - 1)
             if ventana[1] < ahora.astimezone(COLOMBIA).date():
@@ -389,11 +394,21 @@ Para el calendario original: --modo academico --confirmar-base transporte_demo
   --fecha-inicio 2026-12-01 --dias 31
 No se cargan ventanas ya pasadas. Los horarios registrados no se recalculan;
 las ampliaciones sin huecos retroactivos continúan la rotación registrada.
+
+Demostración desplegada (datos ficticios en una instalación académica pública):
+  --modo demo-desplegada --confirmar-base transporte_prod --confirmar-demo-desplegada
+  --fecha-inicio 2026-12-01 --dias 31
+Requiere además SEED_DB_MODE=demo-desplegada y SEED_DEPLOYED_DEMO_AUTORIZADA=true.
+No crea usuarios, no toca tablas financieras y exige Wompi en Sandbox si está habilitado.
 """,
     )
-    parser.add_argument("--modo", required=True, metavar="{minimo,academico}",
-                        help="Mínimo: administrador y/o catálogo. Académico: solo transporte_demo.")
+    parser.add_argument("--modo", required=True, metavar="{minimo,academico,demo-desplegada}",
+                        help="Mínimo: administrador y/o catálogo. Académico: solo transporte_demo. "
+                             "Demo desplegada: calendario ficticio en la base desplegada, sin usuarios.")
     parser.add_argument("--confirmar-base", required=True, metavar="NOMBRE", help="Nombre exacto de la base PostgreSQL.")
+    parser.add_argument("--confirmar-demo-desplegada", action="store_true",
+                        help="Autorizar explícitamente datos operativos ficticios en la instalación "
+                             "desplegada; obligatorio con --modo demo-desplegada.")
     parser.add_argument("--nombre-admin", metavar="NOMBRE", help="Nombre explícito; requiere --correo-admin.")
     parser.add_argument("--correo-admin", metavar="CORREO", help="Correo explícito; requiere --nombre-admin.")
     parser.add_argument("--password-stdin", action="store_true",
@@ -406,8 +421,10 @@ las ampliaciones sin huecos retroactivos continúan la rotación registrada.
     args, extras = parser.parse_known_args(argv)
     if extras:
         parser.error("hay argumentos no reconocidos; consulte --help")
-    if args.modo not in {"minimo", "academico"}:
-        parser.error("--modo debe ser minimo o academico")
+    if args.modo not in {"minimo", "academico", "demo-desplegada"}:
+        parser.error("--modo debe ser minimo, academico o demo-desplegada")
+    if args.confirmar_demo_desplegada and args.modo != "demo-desplegada":
+        parser.error("--confirmar-demo-desplegada solo se acepta con --modo demo-desplegada")
     if (args.nombre_admin is None) != (args.correo_admin is None):
         parser.error("--nombre-admin y --correo-admin se indican juntos")
     if args.password_stdin and args.nombre_admin is None:
@@ -420,8 +437,17 @@ las ampliaciones sin huecos retroactivos continúan la rotación registrada.
     else:
         if args.catalogo is not None:
             parser.error("--catalogo solo se usa en modo mínimo")
+        if args.modo == "demo-desplegada":
+            # Las autorizaciones del modo desplegado no crean cuentas: los
+            # usuarios existentes se conservan íntegros.
+            if args.nombre_admin is not None:
+                parser.error("el modo demo-desplegada no crea ni modifica usuarios")
+            if not args.confirmar_demo_desplegada:
+                parser.error("el modo demo-desplegada requiere --confirmar-demo-desplegada")
         if args.fecha_inicio is None:
-            parser.error("el modo académico requiere --fecha-inicio")
+            if args.modo == "academico":
+                parser.error("el modo académico requiere --fecha-inicio")
+            parser.error("el modo demo-desplegada requiere --fecha-inicio")
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", args.fecha_inicio):
             parser.error("--fecha-inicio debe tener formato AAAA-MM-DD")
         try:

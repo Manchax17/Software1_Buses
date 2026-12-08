@@ -105,7 +105,7 @@ Si terminó bien, reiniciá con `demo up -d backend`, abrí `manifiesto-f.json` 
 
 ## Referencia de los comandos
 
-- **`seed_prod.py`**: `--modo academico --confirmar-base transporte_demo --fecha-inicio AAAA-MM-DD [--dias N]`. La fecha es obligatoria y `--dias` es positivo (31 por defecto). Podés agregar `--nombre-admin` y `--correo-admin` juntos. El calendario rechaza una ventana ya pasada; la misma ventana no duplica viajes y una extensión debe respetar la rotación registrada. `--modo minimo` se describe abajo.
+- **`seed_prod.py`**: `--modo academico --confirmar-base transporte_demo --fecha-inicio AAAA-MM-DD [--dias N]`. La fecha es obligatoria y `--dias` es positivo (31 por defecto). Podés agregar `--nombre-admin` y `--correo-admin` juntos. El calendario rechaza una ventana ya pasada; la misma ventana no duplica viajes y una extensión debe respetar la rotación registrada. `--modo minimo` se describe abajo y `--modo demo-desplegada` en la sección anterior.
 - **`seed_escenarios.py`**: `--confirmar-base transporte_demo --confirmar-demo-academica --lote ID --fecha-demo AAAA-MM-DD[THH:MM]`. El ID admite 1–24 letras ASCII, dígitos, guiones o guiones bajos. La hora omitida es 12:00 en Colombia. Para crear el lote o activar F, la hora real debe estar **después de ancla −30 min y antes de ancla +90 min**. Conservá el mismo ID y ancla en las reejecuciones; si se detecta deriva por interacción, elegí otro lote con recursos propios. No se restauran ni se borran datos previos.
 - **`--dry-run`** (ambos): valida destino y datos y muestra el plan sin escribir ni pedir contraseña. En escenarios emite JSON de planificación, no prueba que existan los IDs ni es compatible con `--manifiesto`.
 - **`--password-stdin`** (ambos): lee una sola línea de una entrada no interactiva cuando hay una cuenta que crear. En Compose usá `-T` y redirección desde un archivo protegido. La alternativa es la captura interactiva con confirmación. Mínimo 16 caracteres y máximo 72 bytes UTF-8; nunca pases la clave como argumento, variable de entorno o valor por defecto. La reejecución de un lote no cambia su contraseña.
@@ -134,6 +134,137 @@ El catálogo se lee de un JSON UTF-8 con un único campo `rutas`. Ejemplo de for
 ```
 
 Cada fila tiene exactamente esos cinco campos. Ciudades distintas, imprimibles y de 2 a 100 caracteres tras recortar; cada par dirigido debe ser único. Distancia y tarifa son decimales positivos de hasta 2 decimales y un máximo total de 8 y 12 dígitos, respectivamente. Duración: entero positivo de hasta 2.147.483.647 minutos. Se rechazan claves JSON repetidas y rutas inactivas; las rutas activas existentes se reutilizan informando discrepancias, sin sobrescribirlas. El archivo no debe contener cuentas, claves ni datos de pasajeros.
+
+## Demostración desplegada (datos ficticios en AWS)
+
+Esta modalidad carga **solo** el calendario operativo ficticio en una instalación ya desplegada, para poder probar compras con Wompi Sandbox en un servidor público. No crea usuarios, clientes, compras, pagos, tiquetes, cancelaciones, reembolsos ni transacciones Wompi, y nunca borra filas, tablas ni volúmenes.
+
+### Tres modos, tres destinos
+
+| Modo | Destino | Qué escribe | Qué no toca |
+| --- | --- | --- | --- |
+| `minimo` | Cualquier base migrada que no sea `transporte_demo` | Un administrador local y/o rutas de un catálogo JSON | Calendario, flota, ventas |
+| `academico` | Solo `transporte_demo`, la base aislada de laboratorio | Ciudades, rutas, flota, calendario y, si se indica, un administrador | Ventas ajenas |
+| `demo-desplegada` | La base desplegada, confirmada por nombre | Ciudades, rutas, flota y calendario | Usuarios, contraseñas, identidades Google y todas las tablas financieras |
+
+Los tres modos comparten guarda y generador de calendario. Las autorizaciones de un modo no habilitan otro: `demo-desplegada` exige su propio `SEED_DB_MODE` y no acepta `--catalogo` ni `--nombre-admin`.
+
+### Autorizaciones necesarias
+
+| Requisito | Cómo se cumple |
+| --- | --- |
+| Modalidad explícita | `--modo demo-desplegada` |
+| Variable propia, desactivada por defecto | `SEED_DEPLOYED_DEMO_AUTORIZADA=true` |
+| Confirmación del nombre exacto | `--confirmar-base transporte_prod`, que debe coincidir con la URL y con `SELECT current_database()` |
+| Nombre y host esperados | `SEED_DB_MODE=demo-desplegada`, `SEED_DB_HOST` y `SEED_DB_NAME` |
+| Entorno explícito | `ENVIRONMENT` del `.env.prod` que ya usa el backend |
+| Scheduler apagado | `SCHEDULER_ENABLED=false` en el contenedor temporal |
+| Wompi solo Sandbox | Si `WOMPI_ENABLED=true`, `WOMPI_ENVIRONMENT=sandbox`; con pagos reales la aplicación no arranca |
+| Autorización inequívoca | `--confirmar-demo-desplegada` |
+
+**No se necesita ninguna credencial nueva.** Estas autorizaciones no se escriben en `.env.prod`: se pasan al contenedor temporal con `-e` y desaparecen al terminar. La modalidad reutiliza `DATABASE_URL` y `ENVIRONMENT` que el backend ya recibe, y solo lee la configuración de Wompi para rechazar pagos reales.
+
+### Riesgos de datos ficticios en un servidor público
+
+- Los viajes y la disponibilidad quedan visibles para cualquiera que abra el portal: son datos inventados, no ventas.
+- Las placas `D26-*` y los conductores `DEMO-D26-*` son ficticios; no los presentes como flota real.
+- El calendario no acredita ocupación ni ingresos. Una compra con Wompi Sandbox en el servidor público sigue siendo una prueba: el backend es la única autoridad y solo emite tiquetes si el proveedor confirma.
+- La modalidad rechaza bases ajenas y estados parciales, pero no sustituye el respaldo: es una escritura real en la base desplegada.
+
+### Comandos en el EC2
+
+Definí el wrapper en la sesión; no se guarda en el repositorio:
+
+```bash
+prod() {
+  docker compose \
+    --env-file "$HOME/transpamplona/.env.prod" \
+    -p transpamplona-prod \
+    -f "$HOME/transpamplona/docker-compose.prod.yml" "$@"
+}
+```
+
+Confirmá los nombres de servicio antes de detener nada: `prod config --services`.
+
+1. Respaldo previo, con permisos restringidos y sin imprimir secretos:
+
+```bash
+(umask 077; prod exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+  > "$HOME/transpamplona/respaldo-$(date -u +%Y%m%dT%H%M%SZ).dump")
+```
+
+2. Interrumpí el tráfico para no competir por los locks de tabla:
+
+```bash
+prod stop backend frontend
+prod ps
+```
+
+3. Dry-run exacto, sin escrituras:
+
+```bash
+prod run --rm --no-deps \
+  -e SEED_DB_MODE=demo-desplegada \
+  -e SEED_DEPLOYED_DEMO_AUTORIZADA=true \
+  -e SCHEDULER_ENABLED=false \
+  backend python scripts/seed_prod.py \
+  --modo demo-desplegada --confirmar-base transporte_prod \
+  --confirmar-demo-desplegada \
+  --fecha-inicio 2026-12-01 --dias 31 --dry-run
+```
+
+4. Ejecución, con la API detenida:
+
+```bash
+prod run --rm --no-deps \
+  -e SEED_DB_MODE=demo-desplegada \
+  -e SEED_DEPLOYED_DEMO_AUTORIZADA=true \
+  -e SCHEDULER_ENABLED=false \
+  backend python scripts/seed_prod.py \
+  --modo demo-desplegada --confirmar-base transporte_prod \
+  --confirmar-demo-desplegada \
+  --fecha-inicio 2026-12-01 --dias 31
+```
+
+Esperá `viajes: creados=620 reutilizados=0 omitidos=0` y `Errores: 0`. El comando es idempotente: repetirlo informa `creados=0 reutilizados=620` y no duplica nada. Si el calendario ya existía, una ampliación debe ser una ventana posterior sin huecos.
+
+5. Verificación por SQL, sin secretos en pantalla:
+
+```bash
+prod exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "
+  SELECT (SELECT count(*) FROM ciudad) AS ciudades,
+         (SELECT count(*) FROM ruta) AS rutas,
+         (SELECT count(*) FROM bus) AS buses,
+         (SELECT count(*) FROM silla_bus) AS sillas,
+         (SELECT count(*) FROM conductor) AS conductores,
+         (SELECT count(*) FROM viaje) AS viajes,
+         (SELECT count(*) FROM usuario) AS usuarios;"'
+```
+
+Esperá `6, 10, 20, 583, 30, 620` y los **3 usuarios existentes**. Comprobá además que no aparecieron datos financieros:
+
+```bash
+prod exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
+  SELECT (SELECT count(*) FROM compra) AS compras,
+         (SELECT count(*) FROM pago) AS pagos,
+         (SELECT count(*) FROM tiquete) AS tiquetes,
+         (SELECT count(*) FROM wompi_intento) AS intentos_wompi;"'
+```
+
+6. Verificación por API, con el backend arriba (`prod up -d backend`):
+
+```bash
+curl -fsS "https://TU_DOMINIO/api/viajes?origen=Pamplona&destino=C%C3%BAcuta&fecha=2026-12-15"
+```
+
+Esperá viajes `PROGRAMADO` con `sillas_disponibles` igual a `capacidad_bus`, ninguno para fechas ya pasadas y el detalle disponible en `GET /api/viajes/{id_viaje}`. Si algo falla, el panel muestra el mensaje del backend sin credenciales.
+
+### Recuperación ante errores
+
+- **Error durante la ejecución**: la transacción revierte entera, las filas quedan como antes y el mensaje no incluye secretos. Corregí la causa y repetí el mismo comando.
+- **Interrupción**: la conexión del contenedor libera el lock asesor y los locks de tabla; repetí el comando. Una invocación simultánea se rechaza con «Hay otra semilla en ejecución».
+- **Datos no deseados**: no borres filas, tablas ni volúmenes. Restaurá el respaldo en una base nueva y apuntá `DATABASE_URL` a ella; volver atrás sobre la misma base es una operación de base de datos con su propio respaldo y ventana de mantenimiento.
+- **Wompi**: si el backend quedó con `WOMPI_ENABLED=false`, la prueba pública no se puede hacer. Activalo solo en Sandbox y revertí la configuración al terminar.
 
 ## Validación local sin AWS
 
