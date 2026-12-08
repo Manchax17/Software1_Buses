@@ -3,16 +3,18 @@
 Responsable: Erwin. Completar los TODO sin cambiar los contratos públicos.
 """
 
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, and_, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from compartido import utils
-from compartido.enums import EstadoGeneral, EstadoViaje
+from compartido.enums import EstadoGeneral, EstadoTiquete, EstadoViaje
 from compartido.exceptions import PendingFeatureError
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje
+from ventas.models import Pasajero, Tiquete
 from ventas.repository import silla_disponible, sillas_mapa_stmt
 
 _PENDING_DETAIL = "Funcionalidad pendiente: despacho."
@@ -186,3 +188,93 @@ async def add(session: AsyncSession, entity):
     session.add(entity)
     await session.flush()
     return entity
+
+
+@dataclass(frozen=True, slots=True)
+class PasajeroManifiestoDatos:
+    """Datos internos: el service DEBE enmascarar documento antes de responder."""
+
+    silla: str
+    nombre: str
+    documento: str
+    codigo_tiquete: str
+    estado: EstadoTiquete
+
+
+@dataclass(frozen=True, slots=True)
+class ManifiestoDatos:
+    """Una instantánea de lectura; autorización e indicadores pertenecen al service."""
+
+    id_viaje: int
+    origen: str
+    destino: str
+    fecha_hora_salida: datetime
+    fecha_hora_llegada: datetime
+    estado: EstadoViaje
+    id_bus: int
+    placa_bus: str
+    capacidad: int
+    id_conductor: int
+    nombre_conductor: str
+    pasajeros: tuple[PasajeroManifiestoDatos, ...]
+
+
+async def get_manifiesto_viaje(
+    session: AsyncSession, viaje_id: int
+) -> ManifiestoDatos | None:
+    """Obtener viaje vigente y una fila por tiquete VENDIDO en un solo SELECT.
+
+    None distingue un viaje inexistente de uno sin ventas (pasajeros=()).
+    No expira reservas, no bloquea filas, no hace flush/commit ni lazy loads.
+    El servicio de Juan debe aplicar AdminUser, ocultar documentos y calcular
+    vendidos/ocupacion desde pasajeros. No serializar este DTO directamente.
+    """
+    origen, destino = aliased(Ciudad), aliased(Ciudad)
+    # Numeración natural para 1, 02, 10; admite también sillas alfanuméricas.
+    numero = case(
+        (SillaBus.numero.op("~")(r"^[0-9]+$"), cast(SillaBus.numero, BigInteger)),
+        else_=None,
+    )
+    stmt = (
+        select(
+            Viaje.id_viaje, origen.nombre.label("origen"), destino.nombre.label("destino"),
+            Viaje.fecha_hora_salida, Viaje.fecha_hora_llegada, Viaje.estado,
+            Bus.id_bus, Bus.placa.label("placa_bus"), Bus.capacidad,
+            Conductor.id_conductor, Conductor.nombre.label("nombre_conductor"),
+            Tiquete.id_tiquete, SillaBus.numero.label("silla"),
+            Pasajero.nombre.label("nombre"), Pasajero.documento,
+            Tiquete.codigo_tiquete, Tiquete.estado.label("estado_tiquete"),
+        )
+        .select_from(Viaje)
+        .join(Ruta, Viaje.id_ruta == Ruta.id_ruta)
+        .join(origen, Ruta.id_origen == origen.id_ciudad)
+        .join(destino, Ruta.id_destino == destino.id_ciudad)
+        .join(Bus, Viaje.id_bus == Bus.id_bus)
+        .join(Conductor, Viaje.id_conductor == Conductor.id_conductor)
+        .outerjoin(Tiquete, and_(
+            Tiquete.id_viaje == Viaje.id_viaje,
+            Tiquete.estado == EstadoTiquete.VENDIDO,
+        ))
+        .outerjoin(Pasajero, Tiquete.id_pasajero == Pasajero.id_pasajero)
+        .outerjoin(SillaBus, Tiquete.id_silla == SillaBus.id_silla)
+        .where(Viaje.id_viaje == viaje_id)
+        .order_by(numero.asc().nulls_last(), SillaBus.numero, Tiquete.id_tiquete)
+    )
+    # También protege contra autoflush si el llamador usa una sesión distinta
+    # de la fábrica del proyecto: esta operación siempre es solo lectura.
+    with session.no_autoflush:
+        rows = (await session.execute(stmt)).mappings().all()
+    if not rows:
+        return None
+    first = rows[0]
+    return ManifiestoDatos(
+        id_viaje=first["id_viaje"], origen=first["origen"], destino=first["destino"],
+        fecha_hora_salida=first["fecha_hora_salida"], fecha_hora_llegada=first["fecha_hora_llegada"],
+        estado=first["estado"], id_bus=first["id_bus"], placa_bus=first["placa_bus"],
+        capacidad=first["capacidad"], id_conductor=first["id_conductor"],
+        nombre_conductor=first["nombre_conductor"],
+        pasajeros=tuple(PasajeroManifiestoDatos(
+            silla=row["silla"], nombre=row["nombre"], documento=row["documento"],
+            codigo_tiquete=row["codigo_tiquete"], estado=row["estado_tiquete"],
+        ) for row in rows if row["id_tiquete"] is not None),
+    )

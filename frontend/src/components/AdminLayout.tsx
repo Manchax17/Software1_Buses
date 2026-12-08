@@ -109,7 +109,8 @@ export function AdminLayout() {
             {mobileOpen ? <XIcon className="h-6 w-6" /> : <MenuIcon className="h-6 w-6" />}
           </button>
           <Link to="/admin/recursos" aria-label="TransPamplona Admin">
-            <BrandLogo showAdmin />
+            <span className="font-display text-base font-bold text-navy-900 sm:hidden">TransPamplona</span>
+            <span className="hidden sm:inline-flex"><BrandLogo showAdmin /></span>
           </Link>
           <span className="ml-2 hidden h-6 w-px bg-line lg:block" aria-hidden="true" />
           <span className="hidden text-sm font-semibold text-muted lg:block">
@@ -144,7 +145,7 @@ export function AdminLayout() {
           <SidebarContent />
         </aside>
 
-        <main className="w-full px-4 py-6 sm:px-6 lg:pl-[calc(16rem+2rem)] lg:pr-8 lg:py-8">
+        <main className="min-w-0 w-full px-4 py-6 sm:px-6 lg:pl-[calc(16rem+2rem)] lg:pr-8 lg:py-8">
           <Outlet />
         </main>
       </div>

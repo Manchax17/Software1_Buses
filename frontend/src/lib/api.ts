@@ -8,6 +8,7 @@ import type {
   EstadoViaje,
   GoogleChallenge,
   IncidenciaFinanciera,
+  ManifiestoOut,
   MetodoPago,
   Pago,
   Ruta,
@@ -280,6 +281,8 @@ export const api = {
     }),
 
   // Administración
+  adminGetManifiesto: (viajeId: number) =>
+    request<ManifiestoOut>(`/admin/viajes/${viajeId}/pasajeros`, { auth: true }),
   adminGetViajes: () => request<Viaje[]>("/admin/viajes", { auth: true }),
   adminGetIncidenciasFinancieras: () =>
     request<IncidenciaFinanciera[]>("/admin/incidencias-financieras", { auth: true }),

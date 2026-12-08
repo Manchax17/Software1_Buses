@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import { AuthProvider } from "../lib/auth";
+import { manifiestoFixture } from "./fixtures/manifiesto";
 
 const usuario = {
   id_usuario: 7, nombre: "Ana Prueba", correo: "ana@example.com", telefono: null,
@@ -357,29 +358,34 @@ it("filtra rutas del admin manualmente sin sustituir la selección ni ofrecer un
 
 function mockManifestTrip() {
   const base = fetchMock.getMockImplementation()!;
-  fetchMock.mockImplementation((url, init) => url === "/api/admin/viajes"
-    ? Promise.resolve(response([manifestTrip])) : base(url, init));
+  fetchMock.mockImplementation((url, init) => {
+    if (url === "/api/admin/viajes") return Promise.resolve(response([manifestTrip]));
+    if (url === "/api/admin/viajes/284/pasajeros") return Promise.resolve(response(manifiestoFixture));
+    if (url === "/api/admin/viajes/999/pasajeros") return Promise.resolve(response({ detail: "No encontrado" }, 404));
+    return base(url, init);
+  });
 }
 
-it("abre el manifiesto de ejemplo del viaje seleccionado y vuelve a programación", async () => {
+it("abre el manifiesto de la API del viaje seleccionado y vuelve a programación", async () => {
   mockManifestTrip();
   renderRoute("/admin/viajes", "ADMINISTRADOR");
   const link = await screen.findByRole("link", { name: "Ver pasajeros" });
   expect(link).toHaveAttribute("href", "/admin/viajes/284/pasajeros");
   fireEvent.click(link);
   expect(await screen.findByRole("heading", { name: "Manifiesto de pasajeros" })).toBeVisible();
-  expect(screen.getByText("Viaje #284")).toBeVisible();
+  expect(await screen.findByText("Viaje #284")).toBeVisible();
   expect(screen.getByText("Pamplona → Cúcuta")).toBeVisible();
   expect(screen.getByText(/15 de diciembre de 2026/)).toBeVisible();
   expect(screen.getByText(/ABC-123/)).toBeVisible();
   expect(screen.getByText(/Carlos Martínez/)).toBeVisible();
-  expect(screen.getByText(/datos ficticios/i)).toBeVisible();
-  const table = screen.getByRole("table", { name: "Pasajeros confirmados de ejemplo" });
-  expect(within(table).getByRole("row", { name: /01 Ana Torres Ramírez \*\*\*\*4821 DEMO-284-0001 VENDIDO/ })).toBeVisible();
+  expect(screen.queryByText(/datos ficticios/i)).not.toBeInTheDocument();
+  const table = screen.getByRole("table", { name: "Pasajeros confirmados" });
+  expect(within(table).getByRole("row", { name: /01 Ana Torres Ramírez \*\*\*\*4821 TEST-284-0001 VENDIDO/ })).toBeVisible();
   expect(within(table).getAllByRole("row")).toHaveLength(7);
-  expect(screen.getByRole("progressbar", { name: "Ocupación de ejemplo" })).toHaveValue(70);
+  expect(screen.getByRole("progressbar", { name: "Ocupación comercial" })).toHaveValue(70);
   expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
-  expect(requests("/api/admin/viajes/284/pasajeros")).toHaveLength(0);
+  expect(requests("/api/admin/viajes/284/pasajeros")).toHaveLength(1);
+  expect(requests("/api/admin/viajes/284/pasajeros")[0][1]?.headers).toMatchObject({ Authorization: "Bearer sesion-previa" });
 
   fireEvent.click(screen.getByRole("link", { name: "Volver a viajes" }));
   expect(await screen.findByRole("link", { name: "Ver pasajeros" })).toBeVisible();
@@ -409,7 +415,7 @@ it("busca por nombre o silla y pagina sin cambiar la ocupación", async () => {
   fireEvent.change(search, { target: { value: "maria gomez" } });
   expect(screen.getByText("María Gómez Pineda")).toBeVisible();
   expect(screen.queryByText("Ana Torres Ramírez")).not.toBeInTheDocument();
-  expect(screen.getByRole("progressbar", { name: "Ocupación de ejemplo" })).toHaveValue(70);
+  expect(screen.getByRole("progressbar", { name: "Ocupación comercial" })).toHaveValue(70);
   fireEvent.change(search, { target: { value: "1" } });
   expect(screen.getByText("Ana Torres Ramírez")).toBeVisible();
   expect(screen.queryByText("Pasajero de prueba 10")).not.toBeInTheDocument();
@@ -418,12 +424,12 @@ it("busca por nombre o silla y pagina sin cambiar la ocupación", async () => {
   expect(screen.queryByRole("navigation", { name: "Paginación del manifiesto" })).not.toBeInTheDocument();
 });
 
-it("no muestra pasajeros de ejemplo si el viaje no existe", async () => {
+it("no muestra pasajeros si el viaje no existe", async () => {
   mockManifestTrip();
   renderRoute("/admin/viajes/999/pasajeros", "ADMINISTRADOR");
   const error = await screen.findByRole("alert");
   expect(error).toHaveTextContent("No se encontró el viaje solicitado.");
-  expect(screen.queryByRole("table", { name: "Pasajeros confirmados de ejemplo" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Pasajeros confirmados" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Volver a viajes" })).toBeVisible();
 });
 
