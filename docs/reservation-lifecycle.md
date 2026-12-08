@@ -501,6 +501,15 @@ la repetición de abandono que no escribe ni toca filas ajenas, y el vencimiento
 que sí queda persistido. En el frontend, cuatro caminos de recuperación (éxito, red, 5xx,
 401) más el caso de compra ya vencida, comprobando que nunca se crea ni se abandona nada.
 
+**Revisión dirigida del delta corregido.** El refuter de esa revisión encontró una regresión
+introducida por la propia corrección del interbloqueo: al reutilizar el corte del vencimiento
+para decidir la compra activa, una reserva que vence **mientras** la petición espera los
+bloqueos seguía contando como activa y `POST /compras` respondía `409 compra_activa_existente`
+a una compra legítima. Se corrigió volviendo a decidir la compra activa con la hora real
+(`datetime.now(UTC)`), que es lo que hacía la línea base, y conservando el corte sólo para el
+vencimiento y la ocupación de sillas. Regresión: el vencimiento perezoso se retrasa para
+simular la espera de bloqueos; sin la corrección la prueba devuelve `409` y con ella `201`.
+
 ## 12. Limitaciones y escenarios no verificados
 
 1. **Limitación de frecuencia**: evaluada y no implementada (sección 10). La alternativa

@@ -5,6 +5,7 @@ comprueba las filas persistidas además del código HTTP.
 VENTAS_TEST_DATABASE_URL permite usar una base desechable local sin Docker.
 """
 
+import asyncio
 import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -20,6 +21,7 @@ from compartido.enums import EstadoCompra, EstadoReserva, EstadoSilla, EstadoVia
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje
 from pagos.models import Pago, TransaccionPago
 from usuarios.models import Usuario
+from ventas import repository as ventas_repository
 from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
 from helpers import PostgresContainer, run_alembic
 
@@ -385,6 +387,45 @@ async def test_reserva_vencida_no_bloquea_ni_impide_abandonar_por_vencimiento(es
     assert terminal.json()['estado'] == 'EXPIRADA' and terminal.json()['abandonada'] is False
     assert terminal.json()['sillas_liberadas'] == []
     assert (await persistido(escenario.factory, compra['id_compra'])).estado == 'EXPIRADA'
+
+
+async def test_reserva_que_vence_durante_la_espera_no_bloquea_la_compra_nueva(
+        escenario, api, monkeypatch):
+    """R3-001/R4-001: la compra activa se decide con la hora real, no con el corte.
+
+    El vencimiento perezoso se retrasa para simular la espera de bloqueos: la reserva
+    vence después de ese corte pero antes de la comprobación de compra activa, así que
+    la compra nueva debe permitirse en lugar de responder 409.
+    """
+    compra = await comprar(api, escenario.viaje, escenario.sillas[:1])
+    async with escenario.factory() as session:
+        await session.execute(update(ReservaSilla)
+                              .where(ReservaSilla.id_compra == compra['id_compra'])
+                              .values(fecha_hora_expiracion=datetime.now(UTC)
+                                      + timedelta(milliseconds=150)))
+        await session.commit()
+
+    original = ventas_repository.expirar_reservas_vencidas
+
+    async def con_espera(session, viaje_id, now, **kwargs):
+        resultado = await original(session, viaje_id, now, **kwargs)
+        await asyncio.sleep(0.4)
+        return resultado
+
+    monkeypatch.setattr(ventas_repository, 'expirar_reservas_vencidas', con_espera)
+    nueva = await api.client.post('/api/compras', json=peticion(escenario.viaje2, escenario.sillas2[:1]))
+    assert nueva.status_code == 201, nueva.text
+
+    pendiente = await api.client.get('/api/compras/pendiente')
+    assert pendiente.status_code == 200, pendiente.text
+    assert pendiente.json()['id_compra'] == nueva.json()['id_compra']
+    async with escenario.factory() as session:
+        activas = (await session.execute(
+            select(func.count()).select_from(Compra).where(
+                Compra.id_usuario == escenario.user.id_usuario,
+                Compra.estado == EstadoCompra.PENDIENTE_PAGO)
+        )).scalar_one()
+    assert activas == 1
 
 
 @pytest.mark.parametrize(('estado', 'reserva'), [

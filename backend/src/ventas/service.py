@@ -106,8 +106,14 @@ async def crear_compra(session: AsyncSession, user: Usuario, data: CompraCreate)
         # planificador recorre este mismo orden ascendente de id_compra, así que
         # un único conjunto ordenado no forma ciclo.
         await repository.expirar_reservas_vencidas(session, None, corte_expiracion)
-        # F4.3 y C1: la compra activa se decide con el mismo corte ya aplicado.
-        activa = await repository.get_compra_activa(session, user.id_usuario, corte_expiracion)
+        # F4.3 y C1: la compra activa se decide con la hora real, no con el corte
+        # anterior. Mientras esta petición esperaba los bloqueos de viaje y sillas
+        # pueden haber vencido reservas propias; contarlas como activas bloquearía
+        # una compra nueva legítima con 409 (R3-001/R4-001).
+        ahora_compra_activa = datetime.now(UTC)
+        activa = await repository.get_compra_activa(
+            session, user.id_usuario, ahora_compra_activa
+        )
         if activa is not None:
             raise CompraActivaExistente(
                 f"Ya tienes una compra pendiente (id {activa.id_compra}). "
