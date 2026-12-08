@@ -42,6 +42,8 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        VITE_WOMPI_ENABLED: "${VITE_WOMPI_ENABLED:-false}"
     restart: unless-stopped
     depends_on:
       - backend
