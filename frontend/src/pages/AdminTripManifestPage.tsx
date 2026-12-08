@@ -5,46 +5,28 @@ import { Link, useParams } from "react-router-dom";
 import { ErrorState, LoadingState } from "../components/Feedback";
 import { ArrowLeftIcon, ArrowRightIcon, BusIcon, SearchIcon } from "../components/Icons";
 import { StatusBadge } from "../components/StatusBadge";
-import { api } from "../lib/api";
+import { ApiError, api } from "../lib/api";
 import { formatDateOnly, formatTime } from "../lib/format";
-import type { Viaje } from "../lib/types";
+import { useAuth } from "../lib/auth";
+import type { ManifiestoOut } from "../lib/types";
 
 const PAGE_SIZE = 6;
-const DEMO_SALES = 28;
-const DEMO_PASSENGERS = [
-  { name: "Ana Torres Ramírez", document: "****4821" },
-  { name: "Luis Pérez Gómez", document: "****9213" },
-  { name: "María Gómez Pineda", document: "****6312" },
-  { name: "Juan Díaz Castro", document: "****7182" },
-  { name: "Pedro López Sánchez", document: "****1923" },
-  { name: "Laura Martínez Rojas", document: "****3412" },
-];
 const COLUMNS = ["Silla", "Nombre completo", "Documento", "Código de tiquete", "Estado"];
 
 function normalizeSearch(value: string) {
   return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
 }
 
-function TripManifest({ trip }: { trip: Viaje }) {
+function TripManifest({ trip }: { trip: ManifiestoOut }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const capacity = Math.max(0, trip.capacidad_bus);
-  const sold = Math.min(DEMO_SALES, capacity);
-  const occupancy = capacity > 0 ? Math.round((sold / capacity) * 100) : 0;
+  const { capacidad: capacity, vendidos: sold, ocupacion: occupancy, pasajeros: passengers } = trip;
   const term = normalizeSearch(search);
   const seatNumber = /^\d+$/.test(term) ? Number(term) : null;
-  const passengers = Array.from({ length: sold }, (_, index) => {
-    const seat = index + 1;
-    const demo = DEMO_PASSENGERS[index];
-    return {
-      seat,
-      name: demo?.name ?? `Pasajero de prueba ${seat}`,
-      document: demo?.document ?? "********",
-      code: `DEMO-${trip.id_viaje}-${String(seat).padStart(4, "0")}`,
-    };
-  });
-  const filtered = passengers.filter(({ name, seat }) =>
-    seatNumber === null ? normalizeSearch(name).includes(term) : seat === seatNumber,
+  const filtered = passengers.filter(({ nombre, silla }) =>
+    seatNumber !== null
+      ? /^\d+$/.test(silla) && Number(silla) === seatNumber
+      : normalizeSearch(nombre).includes(term) || normalizeSearch(silla).includes(term),
   );
   const pageCount = Math.ceil(filtered.length / PAGE_SIZE);
   const currentPage = Math.min(page, Math.max(1, pageCount));
@@ -74,9 +56,9 @@ function TripManifest({ trip }: { trip: Viaje }) {
         </dl>
       </section>
 
-      <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-        <strong>Datos ficticios:</strong> los pasajeros, los tiquetes vendidos y la ocupación son de ejemplo. No representan ventas ni pasajeros reales.
-      </p>
+      {(trip.inconsistencia || capacity <= 0) && (
+        <ErrorState message={trip.inconsistencia || "La capacidad del bus no es válida. No se puede calcular la ocupación."} />
+      )}
 
       <dl className="card grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 sm:p-6">
         <div>
@@ -84,25 +66,25 @@ function TripManifest({ trip }: { trip: Viaje }) {
           <dd className="text-2xl font-bold text-navy-900">{capacity}</dd>
         </div>
         <div>
-          <dt className="text-sm text-slate-600">Tiquetes vendidos de ejemplo</dt>
+          <dt className="text-sm text-slate-600">Tiquetes vendidos</dt>
           <dd className="text-2xl font-bold text-navy-900">{sold}</dd>
         </div>
         <div className="col-span-2 sm:col-span-1">
-          <dt id="ocupacion-ejemplo" className="text-sm text-slate-600">Ocupación de ejemplo</dt>
+          <dt id="ocupacion-comercial" className="text-sm text-slate-600">Ocupación comercial</dt>
           <dd>
-            <span className="text-2xl font-bold text-navy-900">{occupancy}%</span>
-            <progress
+            <span className="text-2xl font-bold text-navy-900">{occupancy === null || capacity <= 0 ? "No disponible" : `${occupancy}%`}</span>
+            {occupancy !== null && capacity > 0 && <progress
               className="mt-1 block h-2.5 w-full appearance-none overflow-hidden rounded-full bg-surface [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-brand [&::-webkit-progress-bar]:bg-surface [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-brand"
-              aria-labelledby="ocupacion-ejemplo"
+              aria-labelledby="ocupacion-comercial"
               value={occupancy}
               max={100}
-            />
+            />}
           </dd>
         </div>
       </dl>
 
-      <section className="card min-w-0 p-4 sm:p-6" aria-labelledby="pasajeros-ejemplo">
-        <h2 id="pasajeros-ejemplo" className="sr-only">Pasajeros confirmados de ejemplo</h2>
+      <section className="card min-w-0 p-4 sm:p-6" aria-labelledby="pasajeros-confirmados">
+        <h2 id="pasajeros-confirmados" className="sr-only">Pasajeros confirmados</h2>
         <div className="relative max-w-sm">
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
           <input
@@ -120,16 +102,16 @@ function TripManifest({ trip }: { trip: Viaje }) {
         {filtered.length > 0 ? (
           <>
             <div className="mt-4 overflow-x-auto rounded-md focus-visible:outline-2 focus-visible:outline-navy-700" tabIndex={0}>
-              <table className="w-full min-w-[570px] border-collapse" aria-labelledby="pasajeros-ejemplo">
+              <table className="w-full min-w-[570px] border-collapse" aria-labelledby="pasajeros-confirmados">
                 <thead>
                   <tr>
                     {COLUMNS.map((column) => <th key={column} scope="col" className="table-head px-4 py-3">{column}</th>)}
                   </tr>
                 </thead>
                 <tbody>
-                  {visiblePassengers.map(({ seat, name, document, code }) => (
-                    <tr key={seat} className="hover:bg-surface/60">
-                      <td className="table-cell font-semibold">{String(seat).padStart(2, "0")}</td>
+                  {visiblePassengers.map(({ silla: seat, nombre: name, documento: document, codigo_tiquete: code }) => (
+                    <tr key={code} className="hover:bg-surface/60">
+                      <td className="table-cell font-semibold">{seat}</td>
                       <td className="table-cell">{name}</td>
                       <td className="table-cell">{document}</td>
                       <td className="table-cell whitespace-nowrap">{code}</td>
@@ -173,7 +155,7 @@ function TripManifest({ trip }: { trip: Viaje }) {
           </>
         ) : (
           <p className="mt-4 text-sm text-slate-600" role="status">
-            {sold === 0 ? "No hay pasajeros de ejemplo para este viaje." : "No hay pasajeros que coincidan con la búsqueda."}
+            {sold === 0 ? "Este viaje aún no tiene pasajeros con tiquetes vendidos." : "No hay pasajeros que coincidan con la búsqueda."}
           </p>
         )}
       </section>
@@ -183,11 +165,22 @@ function TripManifest({ trip }: { trip: Viaje }) {
 
 export function AdminTripManifestPage() {
   const { viajeId } = useParams();
-  const trips = useQuery({
-    queryKey: ["admin-viajes"],
-    queryFn: () => api.adminGetViajes(),
+  const { user } = useAuth();
+  const id = Number(viajeId);
+  const validId = /^\d+$/.test(viajeId ?? "") && Number.isSafeInteger(id) && id > 0;
+  const manifest = useQuery({
+    queryKey: ["admin-manifiesto", user?.id_usuario, id],
+    queryFn: () => api.adminGetManifiesto(id),
+    enabled: validId,
+    gcTime: 0,
+    retry: (count, error) => !(error instanceof ApiError && [401, 403, 404, 501].includes(error.status)) && count < 1,
   });
-  const trip = trips.data?.find(({ id_viaje }) => String(id_viaje) === viajeId);
+  const errorMessage = manifest.error instanceof ApiError ? ({
+    401: "Tu sesión venció. Inicia sesión nuevamente para consultar el manifiesto.",
+    403: "No tienes permisos para consultar los pasajeros de este viaje.",
+    404: "No se encontró el viaje solicitado.",
+    501: "El manifiesto aún no está disponible. Inténtalo más tarde.",
+  } as Record<number, string>)[manifest.error.status] : undefined;
 
   return (
     <div className="min-w-0 space-y-4">
@@ -208,14 +201,31 @@ export function AdminTripManifestPage() {
         </Link>
       </header>
 
-      {trips.isPending ? (
-        <LoadingState message="Cargando el viaje…" />
-      ) : trips.isError ? (
-        <ErrorState message="No fue posible consultar los viajes. Vuelve a intentarlo más tarde." />
-      ) : trip ? (
-        <TripManifest key={trip.id_viaje} trip={trip} />
+      {!validId ? (
+        <ErrorState message="El identificador del viaje no es válido." />
+      ) : manifest.isPending ? (
+        <LoadingState message="Cargando pasajeros…" />
+      ) : manifest.isError ? (
+        <div className="space-y-3">
+          <ErrorState message={errorMessage ?? "No fue posible consultar el manifiesto. Vuelve a intentarlo."} />
+          {manifest.error instanceof ApiError && manifest.error.status === 401 ? (
+            <Link to="/ingresar" className="btn-secondary">Iniciar sesión</Link>
+          ) : (
+            <button type="button" className="btn-secondary" disabled={manifest.isFetching} onClick={() => void manifest.refetch()}>
+              Reintentar consulta
+            </button>
+          )}
+        </div>
       ) : (
-        <ErrorState message="No se encontró el viaje solicitado." />
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-slate-600">Solo tiquetes vendidos. La ocupación comercial no indica personas abordadas.</p>
+            <button type="button" className="btn-secondary shrink-0" disabled={manifest.isFetching} onClick={() => void manifest.refetch()}>
+              {manifest.isFetching ? "Actualizando…" : "Actualizar"}
+            </button>
+          </div>
+          <TripManifest key={manifest.data.id_viaje} trip={manifest.data} />
+        </>
       )}
     </div>
   );

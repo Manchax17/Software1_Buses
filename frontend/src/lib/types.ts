@@ -272,3 +272,32 @@ export interface Cancelacion {
   monto_reembolso: string;
   estado: "PROCESADA" | "RECHAZADA";
 }
+
+
+/** Contrato A4-A6. El backend enmascara documento antes de enviarlo. */
+export interface PasajeroManifiesto {
+  silla: string;
+  nombre: string;
+  documento: string;
+  codigo_tiquete: string;
+  estado: "VENDIDO";
+}
+
+export interface ManifiestoOut {
+  id_viaje: number;
+  origen: string;
+  destino: string;
+  fecha_hora_salida: string;
+  fecha_hora_llegada: string;
+  estado: EstadoViaje;
+  id_bus: number;
+  placa_bus: string;
+  capacidad: number;
+  id_conductor: number;
+  nombre_conductor: string;
+  vendidos: number;
+  /** null cuando la capacidad es cero/inválida; nunca NaN ni Infinity. */
+  ocupacion: number | null;
+  inconsistencia: string | null;
+  pasajeros: PasajeroManifiesto[];
+}
