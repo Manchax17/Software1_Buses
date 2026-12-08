@@ -54,12 +54,15 @@ export function PublicLayout() {
           <div className="hidden items-center gap-3 md:flex">
             {user ? (
               <>
-                <span className="flex items-center gap-2 text-sm font-medium text-navy-900">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface text-sm font-bold text-navy-900">
-                    {user.nombre.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="max-w-[130px] truncate">{user.nombre}</span>
-                </span>
+                <Link
+              to="/perfil"
+  className="flex items-center gap-2 text-sm font-medium text-navy-900 hover:opacity-80"
+>
+  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface text-sm font-bold text-navy-900">
+    {user.nombre.charAt(0).toUpperCase()}
+  </span>
+  <span className="max-w-[130px] truncate">{user.nombre}</span>
+</Link>
                 <button
                   type="button"
                   className="btn-ghost"
