@@ -113,11 +113,7 @@ No se certifica la suite completa de integración del resto del proyecto ni el e
 
 Todas las capturas usan datos FICTICIOS interceptados por Playwright; no acreditan ventas reales ni backend HTTP conectado.
 
-- [Escritorio: 28/40 = 70 %](evidencias/manifiesto/01-escritorio-fixture.png)
-- [Búsqueda sin coincidencias](evidencias/manifiesto/02-busqueda-vacia-fixture.png)
-- [Móvil: tabla con desplazamiento horizontal interno](evidencias/manifiesto/03-movil-fixture.png)
-- [Viaje sin ventas](evidencias/manifiesto/04-sin-ventas-fixture.png)
-- [Error 403 sin datos de pasajeros](evidencias/manifiesto/05-error-403-fixture.png)
+Las cinco capturas (escritorio, búsqueda vacía, móvil, sin ventas y error 403) se conservan únicamente en el entorno local, dentro de `backend/.venv/evidencias/manifiesto/`, ignorado por Git. No se adjuntan al PR.
 
 El script `frontend/scripts/capture-manifiesto.mjs` inicia un preview local, carga el fixture de tests, captura y cierra navegador/servidor. Requiere Node >=22.18 para importar el fixture TypeScript y Chrome instalado. Usa un Playwright ya instalado o configura PLAYWRIGHT_MODULE con la URL file:// de su index.mjs; CHROME_PATH es opcional si Chrome está en su ubicación habitual. Si no se dispone de Playwright, se puede instalar temporalmente con `npm install --no-save --package-lock=false playwright` sin incorporarlo al contrato de producción. Después de `npm run build`, ejecutar `node scripts/capture-manifiesto.mjs` desde frontend.
 

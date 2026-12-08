@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { manifiestoFixture } from '../src/test/fixtures/manifiesto.ts';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const output = resolve('../docs/evidencias/manifiesto');
+const output = resolve('../backend/.venv/evidencias/manifiesto');
 await mkdir(output, { recursive: true });
 const port = 4179;
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: 'pipe' });
