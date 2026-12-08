@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
+import { usePendingPurchaseSessionSync } from "../lib/usePendingPurchase";
 import { BrandLogo } from "./BrandLogo";
 import { LogOutIcon, MenuIcon, XIcon } from "./Icons";
+import { PendingPurchaseIndicator } from "./PendingPurchaseIndicator";
 
 const API_DOCS_URL =
   import.meta.env.VITE_API_DOCS_URL ?? "http://localhost:8003/docs";
@@ -21,6 +23,9 @@ export function PublicLayout() {
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  // La limpieza de la compra cacheada se monta siempre: al cerrar sesión el
+  // indicador se desmonta y no podría descartarla por sí solo (D4).
+  usePendingPurchaseSessionSync();
 
   const closeMobile = () => setMobileOpen(false);
 
@@ -54,6 +59,7 @@ export function PublicLayout() {
           <div className="hidden items-center gap-3 md:flex">
             {user ? (
               <>
+                <PendingPurchaseIndicator />
                 <span className="flex items-center gap-2 text-sm font-medium text-navy-900">
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface text-sm font-bold text-navy-900">
                     {user.nombre.charAt(0).toUpperCase()}
@@ -126,6 +132,11 @@ export function PublicLayout() {
                 </NavLink>
               )}
             </nav>
+            {user && (
+              <div className="mt-4 flex justify-end">
+                <PendingPurchaseIndicator />
+              </div>
+            )}
             <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
               {user ? (
                 <button

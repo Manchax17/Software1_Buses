@@ -13,13 +13,13 @@ import {
   SeatIcon,
 } from "../components/Icons";
 import {
-  PENDING_PURCHASE_KEY,
   PendingPurchaseNotice,
+  PendingPurchaseQueryError,
   formatRemainingTime,
   usePurchaseCountdown,
 } from "../components/PendingPurchaseNotice";
 import { SearchSummary } from "../components/SearchSummary";
-import { api, ApiError, getStoredToken, wompiConfiguracion } from "../lib/api";
+import { api, ApiError, wompiConfiguracion } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import {
   formatTripAmount,
@@ -29,6 +29,10 @@ import {
   useDepartureClock,
 } from "../lib/tripAvailability";
 import type { Compra, Pago, ViajeDetalle, WompiInicio } from "../lib/types";
+import {
+  PENDING_PURCHASE_KEY,
+  usePendingPurchase,
+} from "../lib/usePendingPurchase";
 
 // La compra en curso se crea aquí o se recupera de GET /compras/pendiente; en
 // el segundo caso el backend ya entrega fecha_hora_expiracion.
@@ -332,15 +336,17 @@ function PurchaseCheckout({
   const [recuperacion, setRecuperacion] = useState<EstadoRecuperacion>("inactivo");
 
   // El identificador de la compra nunca se guarda en el navegador: el backend
-  // es la única fuente de verdad sobre la compra activa del usuario.
-  const pendienteQuery = useQuery({
-    queryKey: PENDING_PURCHASE_KEY,
-    queryFn: api.getCompraPendiente,
-    enabled: Boolean(getStoredToken()),
-  });
+  // es la única fuente de verdad sobre la compra activa del usuario. La
+  // consulta es la compartida con la cabecera y Mis tiquetes (D1).
+  const {
+    compra: pendienteReal,
+    error: pendienteError,
+    refetch: refetchPendiente,
+    esSesionExpirada: pendienteSesionExpirada,
+  } = usePendingPurchase();
   const pendiente =
-    pendienteQuery.data && pendienteQuery.data.id_compra !== compraAbandonada
-      ? pendienteQuery.data
+    pendienteReal && pendienteReal.id_compra !== compraAbandonada
+      ? pendienteReal
       : null;
 
   // S9: si el usuario llega al checkout con una compra activa que no creó en
@@ -401,21 +407,18 @@ function PurchaseCheckout({
   // tampoco reinicia la expiración: sólo lee el estado real del backend.
   const recuperarPendiente = useCallback(async () => {
     setRecuperacion("recuperando");
-    try {
-      const compraPendiente = await api.getCompraPendiente();
-      queryClient.setQueryData(PENDING_PURCHASE_KEY, compraPendiente);
-      setRecuperacion(compraPendiente ? "inactivo" : "sin-compra");
-    } catch (failure) {
+    const resultado = await refetchPendiente();
+    if (resultado.status === "error") {
       // Una sesión vencida necesita volver a ingresar; cualquier otro fallo
       // (red, 5xx, cuerpo inválido) se puede reintentar sin crear una compra.
-      setRecuperacion(
-        failure instanceof ApiError &&
-          (failure.status === 401 || failure.status === 403)
-          ? "sesion-expirada"
-          : "fallo",
-      );
+      const sesionVencida =
+        resultado.error instanceof ApiError &&
+        (resultado.error.status === 401 || resultado.error.status === 403);
+      setRecuperacion(sesionVencida ? "sesion-expirada" : "fallo");
+      return;
     }
-  }, [queryClient]);
+    setRecuperacion(resultado.data ? "inactivo" : "sin-compra");
+  }, [refetchPendiente]);
 
   const compraMutation = useMutation({
     mutationFn: api.createCompra,
@@ -474,6 +477,8 @@ function PurchaseCheckout({
       setPago(data);
       queryClient.invalidateQueries({ queryKey: ["tiquetes"] });
       queryClient.invalidateQueries({ queryKey: viajeKey, exact: true });
+      // Un pago confirmado deja de ser una compra pendiente (S10).
+      queryClient.invalidateQueries({ queryKey: PENDING_PURCHASE_KEY });
     },
   });
 
@@ -555,6 +560,9 @@ function PurchaseCheckout({
             setCompra(null);
             setPago(null);
           }}
+          // Cerrar la advertencia no crea ni abandona nada: sólo devuelve al
+          // usuario a la consulta de viajes (S5).
+          onDismiss={() => navigate(`/viajes/${pendiente.id_viaje}`)}
         />
       </div>
     );
@@ -659,6 +667,16 @@ function PurchaseCheckout({
       )}
 
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {pendienteError && recuperacion === "inactivo" && (
+          <div className="mb-6">
+            <PendingPurchaseQueryError
+              error={pendienteError}
+              esSesionExpirada={pendienteSesionExpirada}
+              onRetry={() => void refetchPendiente()}
+            />
+          </div>
+        )}
+
         <SearchSummary
           origen={viaje.origen}
           destino={viaje.destino}

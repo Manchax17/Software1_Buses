@@ -1,14 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
+import { PENDING_PURCHASE_KEY } from "../lib/usePendingPurchase";
 import type { AbandonoCompra, CompraPendiente } from "../lib/types";
 import { ClockIcon } from "./Icons";
 import { Modal } from "./Modal";
 
-// Clave única de la compra activa del usuario en la caché de react-query.
-export const PENDING_PURCHASE_KEY = ["compra", "pendiente"] as const;
+// La clave vive en el hook compartido y se reexporta para no duplicar el
+// literal ni romper a quien ya la importaba desde aquí.
+export { PENDING_PURCHASE_KEY };
 
 const EXPIRADA =
   "La reserva venció. Vuelve a seleccionar las sillas para intentarlo de nuevo.";
@@ -63,10 +66,22 @@ type Props = {
   compra: CompraPendiente;
   onContinue: () => void;
   onAbandoned: (abandono: AbandonoCompra) => void;
+  // Cerrar la advertencia nunca crea ni abandona nada (S5).
+  onDismiss?: () => void;
+  // Variante compacta para el panel de la cabecera; mismo contenido y nombre
+  // accesible, sólo tipografía más ajustada.
+  compacta?: boolean;
 };
 
-export function PendingPurchaseNotice({ compra, onContinue, onAbandoned }: Props) {
+export function PendingPurchaseNotice({
+  compra,
+  onContinue,
+  onAbandoned,
+  onDismiss,
+  compacta = false,
+}: Props) {
   const queryClient = useQueryClient();
+  const tituloId = useId();
   const [confirmando, setConfirmando] = useState(false);
   const remaining = usePurchaseCountdown(compra.fecha_hora_expiracion, compra.id_viaje);
   const expirada = remaining === 0;
@@ -89,12 +104,16 @@ export function PendingPurchaseNotice({ compra, onContinue, onAbandoned }: Props
 
   return (
     <section
-      className="rounded-xl border border-amber-200 bg-amber-50 p-6 shadow-sm"
-      aria-labelledby="compra-pendiente-titulo"
+      className={`rounded-xl border border-amber-200 bg-amber-50 shadow-sm ${
+        compacta ? "p-4" : "p-6"
+      }`}
+      aria-labelledby={tituloId}
     >
       <h2
-        id="compra-pendiente-titulo"
-        className="font-display text-2xl font-bold text-navy-900"
+        id={tituloId}
+        className={`font-display font-bold text-navy-900 ${
+          compacta ? "text-lg" : "text-2xl"
+        }`}
       >
         Tienes una compra pendiente
       </h2>
@@ -168,6 +187,11 @@ export function PendingPurchaseNotice({ compra, onContinue, onAbandoned }: Props
         >
           Abandonar compra
         </button>
+        {onDismiss && (
+          <button type="button" className="btn-ghost" onClick={onDismiss}>
+            Seguir consultando viajes
+          </button>
+        )}
       </div>
 
       {!compra.puede_abandonar && compra.motivo_no_abandonable && (
@@ -216,5 +240,50 @@ export function PendingPurchaseNotice({ compra, onContinue, onAbandoned }: Props
         )}
       </Modal>
     </section>
+  );
+}
+
+type ErrorProps = {
+  error: Error | null;
+  esSesionExpirada: boolean;
+  onRetry: () => void;
+};
+
+// D5: un fallo de la consulta se muestra y se puede reintentar; nunca se
+// presenta como si el usuario no tuviera compras pendientes.
+export function PendingPurchaseQueryError({
+  error,
+  esSesionExpirada,
+  onRetry,
+}: ErrorProps) {
+  if (!error) return null;
+
+  if (esSesionExpirada) {
+    return (
+      <div
+        className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        role="alert"
+      >
+        <p>Tu sesión expiró. Vuelve a ingresar para consultar tu compra pendiente.</p>
+        <Link to="/ingresar" className="btn-primary mt-3 inline-flex">
+          Volver a ingresar
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      role="alert"
+    >
+      <p>
+        No pudimos consultar tu compra pendiente, así que no la damos por
+        perdida.
+      </p>
+      <button type="button" className="btn-secondary mt-3" onClick={onRetry}>
+        Reintentar consulta
+      </button>
+    </div>
   );
 }

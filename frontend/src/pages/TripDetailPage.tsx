@@ -4,13 +4,10 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { ErrorState, LoadingState } from "../components/Feedback";
 import { ClockIcon, SeatIcon } from "../components/Icons";
-import {
-  PENDING_PURCHASE_KEY,
-  PendingPurchaseNotice,
-} from "../components/PendingPurchaseNotice";
+import { PendingPurchaseNotice } from "../components/PendingPurchaseNotice";
 import { SearchSummary } from "../components/SearchSummary";
 import { SeatMap } from "../components/SeatMap";
-import { api, getStoredToken } from "../lib/api";
+import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import {
   formatTripAmount,
@@ -19,6 +16,7 @@ import {
   unavailableSeatIds,
   useDepartureClock,
 } from "../lib/tripAvailability";
+import { usePendingPurchase } from "../lib/usePendingPurchase";
 
 export function TripDetailPage() {
   const { id } = useParams();
@@ -37,16 +35,12 @@ export function TripDetailPage() {
     queryFn: () => api.getViaje(viajeId),
     enabled: Number.isFinite(viajeId) && viajeId > 0,
   });
-  // S9: al volver a la selección de sillas se consulta la compra activa real.
-  // Sin sesión no puede existir una compra propia, así que no se consulta.
-  const pendienteQuery = useQuery({
-    queryKey: PENDING_PURCHASE_KEY,
-    queryFn: api.getCompraPendiente,
-    enabled: Boolean(getStoredToken()),
-  });
+  // S9: al volver a la selección de sillas se consulta la compra activa real
+  // mediante la consulta compartida; sin sesión no se consulta.
+  const { compra: pendienteReal } = usePendingPurchase();
   const pendiente =
-    pendienteQuery.data && pendienteQuery.data.id_compra !== compraAbandonada
-      ? pendienteQuery.data
+    pendienteReal && pendienteReal.id_compra !== compraAbandonada
+      ? pendienteReal
       : null;
   const refreshClock = useDepartureClock(viajeQuery.data?.fecha_hora_salida);
 
