@@ -642,3 +642,29 @@ previas: frontend **10 archivos / 165 pruebas**, `typecheck` y `build` correctos
 cambios: 538 pruebas siguen siendo la referencia del ciclo de vida. No se ejecutaron pruebas
 de navegador real ni de viewport móvil: la verificación de la variante móvil es sobre el DOM
 de jsdom.
+
+### 13.6 Revisión nativa de la mejora y hallazgos informativos
+
+El assessment del delta devolvió `medium` (`reviewDue: false`); por pedido explícito del
+usuario se corrió una revisión proporcional al alcance (linaje `review-1e51f3a37557e515`,
+rango `b9181cd..fce7d88`, lentes `risk`/`readability`/`reliability`, 3 ejecuciones de
+revisor). Resultado: **aprobada sin corrección**; la autoridad quedó consumida. Los
+componentes backend no se re-revisaron porque permanecen intactos.
+
+Tres hallazgos informativos, con la verificación independiente de cada uno:
+
+- **R2-001 (confirmado, benigno).** La limpieza por cambio de sesión está implementada dos
+  veces: `usePendingPurchase` llama a `usePendingPurchaseSessionSync()` y además repite el
+  seguimiento de la firma con su propio `ref`. `removeQueries` es idempotente, así que no
+  hay efecto observable, pero son dos fuentes de verdad para lo mismo y contradice la
+  decisión D1 de no duplicar. Queda como trabajo separado.
+- **R3-001 (parcialmente válido).** `compra` se expone desde la caché aunque la consulta
+  esté en error, así que un refresco fallido posterior a una lectura correcta puede dejar
+  el indicador de la cabecera mostrando una compra que ya no se pudo verificar. No viola
+  D5 (un error nunca se lee como “no hay compra”), y Mis tiquetes y el checkout sí muestran
+  el mensaje con reintento, pero la cabecera podría quedar desactualizada hasta el
+  siguiente refresco.
+- **R3-002 (no reproducido).** La suite sí habilita temporizadores falsos donde el reloj
+  importa (`vi.useFakeTimers()` antes de `vi.setSystemTime`, con `vi.useRealTimers()` al
+  terminar) y tres ejecuciones consecutivas dieron 22/22 pruebas en verde. La llamada a
+  `setSystemTime` del `beforeEach` es redundante, no defectuosa.
