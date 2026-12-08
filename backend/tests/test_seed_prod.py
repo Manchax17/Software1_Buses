@@ -101,7 +101,8 @@ def catalogo(tmp_path, *, minutos=110, tarifa="25000.00"):
 def test_help():
     res = ejecutar("--help")
     assert (res.returncode, res.stderr) == (0, "")
-    for texto in ("--modo {minimo,academico}", "--confirmar-base", "--nombre-admin", "--correo-admin",
+    for texto in ("--modo {minimo,academico,demo-desplegada}", "--confirmar-base", "--confirmar-demo-desplegada",
+                  "--nombre-admin", "--correo-admin",
                   "--password-stdin", "--dry-run", "--catalogo", "--fecha-inicio", "--dias", "transporte_demo",
                   "2026-12-01", "SEED_DB_MODE", "SCHEDULER_ENABLED=false"):
         assert texto in res.stdout

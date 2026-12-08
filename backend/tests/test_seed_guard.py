@@ -135,12 +135,12 @@ def database(target, monkeypatch):
 
 
 def cli(capsys, *, name="transporte_demo", academic=True, dry_run=False,
-        tables=("viaje", "ciudad", "viaje"), fixture=None):
+        tables=("viaje", "ciudad", "viaje"), fixture=None, deployed_demo=False):
     args = argparse.Namespace(confirmar_base=name)
 
     async def seed(options):
         async with seed_context(options.confirmar_base, academic=academic, dry_run=dry_run,
-                                tables=tables) as session:
+                                tables=tables, deployed_demo=deployed_demo) as session:
             if fixture is not None:
                 await fixture(session)
         return 0
@@ -388,3 +388,149 @@ def test_getpass_does_not_fall_back_to_echo(monkeypatch, capsys):
         read_password(from_stdin=False)
     assert str(info.value) == "No se pudo leer una contraseña sin eco."
     assert capsys.readouterr() == ("", "")
+
+
+# --- Modalidad demo-desplegada -------------------------------------------------
+
+PROD_TARGET = TARGET.replace("transporte_demo", "transporte_prod")
+MISSING_AUTH = "La modalidad desplegada requiere SEED_DEPLOYED_DEMO_AUTORIZADA=true."
+WOMPI_NOT_SANDBOX = (
+    "La modalidad desplegada exige WOMPI_ENVIRONMENT=sandbox cuando WOMPI_ENABLED=true."
+)
+
+
+@pytest.fixture
+def deployed(target, database, monkeypatch):
+    settings, _ = target
+    monkeypatch.setenv("SEED_DB_MODE", "demo-desplegada")
+    monkeypatch.setenv("SEED_DB_NAME", "transporte_prod")
+    monkeypatch.setenv("SEED_DEPLOYED_DEMO_AUTORIZADA", "true")
+    settings.async_database_url = PROD_TARGET
+    database.identity = "transporte_prod"
+    database.bind.url = make_url(PROD_TARGET)
+    return settings, database
+
+
+def cli_desplegada(capsys, **options):
+    options.setdefault("name", "transporte_prod")
+    options.setdefault("academic", False)
+    options.setdefault("deployed_demo", True)
+    options.setdefault("tables", ("ciudad", "ruta", "bus", "silla_bus", "conductor", "viaje"))
+    return cli(capsys, **options)
+
+
+@pytest.mark.parametrize("valor", [None, "", "false", "1", "autorizada"])
+def test_desplegada_requires_its_own_authorization(valor, deployed, monkeypatch, capsys):
+    if valor is None:
+        monkeypatch.delenv("SEED_DEPLOYED_DEMO_AUTORIZADA")
+    else:
+        monkeypatch.setenv("SEED_DEPLOYED_DEMO_AUTORIZADA", valor)
+    assert cli_desplegada(capsys) == (1, "", f"Error de semilla: {MISSING_AUTH}\n")
+    assert deployed[1].calls == [("dispose", None)]
+
+
+@pytest.mark.parametrize("valor", ["true", " TRUE ", "True"])
+def test_desplegada_accepts_the_authorization_case_insensitively(valor, deployed, monkeypatch, capsys):
+    monkeypatch.setenv("SEED_DEPLOYED_DEMO_AUTORIZADA", valor)
+    assert cli_desplegada(capsys) == (0, "", "")
+    assert deployed[1].calls[0] == ("begin", None)
+
+
+@pytest.mark.parametrize("entorno", ["production", "prod", "local", ""])
+def test_desplegada_rejects_wompi_outside_sandbox(entorno, deployed, capsys):
+    settings, database = deployed
+    settings.wompi_enabled = True
+    settings.wompi_environment = entorno
+    assert cli_desplegada(capsys) == (1, "", f"Error de semilla: {WOMPI_NOT_SANDBOX}\n")
+    assert database.calls == [("dispose", None)]
+
+
+def test_desplegada_accepts_wompi_enabled_in_sandbox(deployed, capsys):
+    settings, _ = deployed
+    settings.wompi_enabled = True
+    settings.wompi_environment = " Sandbox "
+    assert cli_desplegada(capsys) == (0, "", "")
+
+
+def test_desplegada_ignores_wompi_when_disabled(deployed, capsys):
+    settings, _ = deployed
+    settings.wompi_enabled = False
+    settings.wompi_environment = "production"
+    assert cli_desplegada(capsys) == (0, "", "")
+
+
+def test_desplegada_rejects_the_academic_database(deployed, monkeypatch, capsys):
+    settings, database = deployed
+    monkeypatch.setenv("SEED_DB_NAME", "transporte_demo")
+    settings.async_database_url = TARGET
+    database.identity = "transporte_demo"
+    database.bind.url = make_url(TARGET)
+    assert cli_desplegada(capsys, name="transporte_demo") == (
+        1, "", "Error de semilla: transporte_demo es exclusiva y obligatoria para el modo académico.\n",
+    )
+    assert database.calls == [("dispose", None)]
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("SEED_DB_MODE", "academica"), ("SEED_DB_MODE", "operativa"),
+    ("SEED_DB_HOST", "otro-host"), ("SEED_DB_NAME", "otra_base"),
+])
+def test_desplegada_requires_matching_destination_metadata(key, value, deployed, monkeypatch, capsys):
+    monkeypatch.setenv(key, value)
+    assert cli_desplegada(capsys) == (
+        1, "", "Error de semilla: El destino no coincide con SEED_DB_MODE, SEED_DB_HOST, "
+        "SEED_DB_NAME y --confirmar-base.\n",
+    )
+    assert deployed[1].calls == [("dispose", None)]
+
+
+def test_desplegada_rejects_another_confirmation_name(deployed, capsys):
+    assert cli_desplegada(capsys, name="transporte_prod_otra") == (
+        1, "", "Error de semilla: El destino no coincide con SEED_DB_MODE, SEED_DB_HOST, "
+        "SEED_DB_NAME y --confirmar-base.\n",
+    )
+    assert deployed[1].calls == [("dispose", None)]
+
+
+def test_desplegada_rejects_an_active_scheduler(deployed, capsys):
+    settings, database = deployed
+    settings.scheduler_enabled = True
+    assert cli_desplegada(capsys, dry_run=True) == (
+        1, "", "Error de semilla: Se requiere SCHEDULER_ENABLED=false.\n",
+    )
+    assert database.calls == [("dispose", None)]
+
+
+def test_desplegada_dry_run_is_read_only(deployed, capsys):
+    assert cli_desplegada(capsys, dry_run=True) == (0, "", "")
+    consultas = [sql for sql, _ in deployed[1].calls]
+    assert "SET TRANSACTION READ ONLY" in consultas
+    assert not any(consulta.startswith("LOCK TABLE") for consulta in consultas)
+
+
+def test_desplegada_authorization_does_not_unlock_the_academic_mode(target, database, monkeypatch, capsys):
+    # Con la autorización desplegada presente, el modo académico sigue exigiendo
+    # su propia metadata: SEED_DB_MODE=academica no acepta una base de producción.
+    settings, _ = target
+    monkeypatch.setenv("SEED_DEPLOYED_DEMO_AUTORIZADA", "true")
+    settings.async_database_url = PROD_TARGET
+    database.identity = "transporte_prod"
+    database.bind.url = make_url(PROD_TARGET)
+    assert cli(capsys, name="transporte_prod") == (
+        1, "", "Error de semilla: El destino no coincide con SEED_DB_MODE, SEED_DB_HOST, "
+        "SEED_DB_NAME y --confirmar-base.\n",
+    )
+    assert database.calls == [("dispose", None)]
+
+
+def test_academic_mode_is_unchanged_with_the_deployed_authorization(target, database, monkeypatch, capsys):
+    monkeypatch.setenv("SEED_DEPLOYED_DEMO_AUTORIZADA", "true")
+    assert cli(capsys) == (0, "", "")
+    assert database.calls[0] == ("begin", None)
+
+
+def test_modes_cannot_be_combined(target, database, capsys):
+    assert cli(capsys, academic=True, deployed_demo=True) == (
+        1, "", "Error de semilla: El modo académico y el modo desplegado no pueden combinarse.\n",
+    )
+    assert database.calls == [("dispose", None)]
