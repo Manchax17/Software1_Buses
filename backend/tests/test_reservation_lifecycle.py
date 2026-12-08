@@ -123,6 +123,37 @@ async def persistido(factory, compra_id):
         )
 
 
+async def filas(factory, compra_id):
+    """Fotografía de la compra y sus filas hijas, en una sesión independiente."""
+    async with factory() as session:
+        compra = await session.get(Compra, compra_id)
+        pasajeros = (await session.execute(
+            select(Pasajero.id_pasajero, Pasajero.nombre, Pasajero.documento)
+            .where(Pasajero.id_compra == compra_id).order_by(Pasajero.id_pasajero)
+        )).all()
+        reservas = (await session.execute(
+            select(ReservaSilla.id_reserva, ReservaSilla.id_viaje, ReservaSilla.id_silla,
+                   ReservaSilla.estado, ReservaSilla.fecha_hora_reserva,
+                   ReservaSilla.fecha_hora_expiracion)
+            .where(ReservaSilla.id_compra == compra_id).order_by(ReservaSilla.id_reserva)
+        )).all()
+        return (
+            (compra.id_compra, compra.id_usuario, compra.fecha_hora, compra.total,
+             compra.estado, compra.fecha_hora_abandono),
+            tuple(pasajeros), tuple(reservas),
+        )
+
+
+async def vencer(factory, compra_id):
+    """Vencimiento real de las reservas, sin pasar por el planificador (S14)."""
+    ahora = datetime.now(UTC)
+    async with factory() as session:
+        await session.execute(update(ReservaSilla).where(ReservaSilla.id_compra == compra_id).values(
+            fecha_hora_reserva=ahora - timedelta(minutes=MINUTOS_RESERVA + 1),
+            fecha_hora_expiracion=ahora - timedelta(minutes=1)))
+        await session.commit()
+
+
 async def contar(escenario):
     """Filas del escenario; la base del módulo comparte otras pruebas."""
     usuarios = [escenario.user.id_usuario, escenario.otro.id_usuario]
@@ -242,6 +273,57 @@ async def test_abandono_repetido_es_idempotente(escenario, api):
     assert instante(cuerpo['fecha_hora_abandono']) == antes.fecha_hora_abandono
     assert await persistido(escenario.factory, compra['id_compra']) == antes
     assert await contar(escenario) == (1, 1, 1, 0, 0, 0)
+
+
+async def test_abandono_repetido_no_escribe_ni_pierde_filas_ajenas(escenario, api):
+    """S6/C2: la repetición idempotente confirma sin escribir.
+
+    Antes la repetición ejecutaba el vencimiento perezoso del usuario —que
+    expiraba la otra compra pendiente— y luego descartaba esas escrituras por no
+    confirmar: trabajo perdido, sin efecto visible pero con bloqueos retenidos
+    hasta el cierre de la sesión. Confirmar a ciegas sería el defecto opuesto.
+    """
+    abandonada = await comprar(api, escenario.viaje, escenario.sillas[:1])
+    primera = await api.client.post(f"/api/compras/{abandonada['id_compra']}/abandonar")
+    assert primera.status_code == 200, primera.text
+    # Otra compra del mismo usuario, pendiente y con las reservas ya vencidas.
+    otra = await comprar(api, escenario.viaje2, escenario.sillas2[:1])
+    await vencer(escenario.factory, otra['id_compra'])
+
+    ids = (abandonada['id_compra'], otra['id_compra'])
+    antes = {compra_id: await filas(escenario.factory, compra_id) for compra_id in ids}
+    inventario = await contar(escenario)
+
+    for _ in range(2):
+        repeticion = await api.client.post(f"/api/compras/{abandonada['id_compra']}/abandonar")
+        assert repeticion.status_code == 200, repeticion.text
+        assert (repeticion.json()['estado'], repeticion.json()['abandonada'],
+                repeticion.json()['sillas_liberadas']) == ('ABANDONADA', True, [])
+
+    despues = {compra_id: await filas(escenario.factory, compra_id) for compra_id in ids}
+    assert despues == antes
+    assert await contar(escenario) == inventario
+
+
+async def test_abandono_por_vencimiento_persiste_la_expiracion(escenario, api):
+    """S14/F2: el abandono de una compra vencida confirma su vencimiento.
+
+    El vencimiento se aplica ya con las filas de la compra bloqueadas —ninguna
+    fila ajena— y sobrevive al único punto de confirmación.
+    """
+    compra = await comprar(api, escenario.viaje, escenario.sillas[:2])
+    await vencer(escenario.factory, compra['id_compra'])
+
+    respuesta = await api.client.post(f"/api/compras/{compra['id_compra']}/abandonar")
+    assert respuesta.status_code == 200, respuesta.text
+    cuerpo = respuesta.json()
+    assert (cuerpo['estado'], cuerpo['abandonada'], cuerpo['sillas_liberadas']) == ('EXPIRADA', False, [])
+
+    guardado = await persistido(escenario.factory, compra['id_compra'])
+    assert guardado.estado == 'EXPIRADA'
+    assert guardado.fecha_hora_abandono is None
+    assert [estado for _, estado, _ in guardado.reservas] == ['EXPIRADA', 'EXPIRADA']
+    assert await contar(escenario) == (1, 2, 2, 0, 0, 0)
 
 
 @pytest.mark.parametrize('ajena', [True, False], ids=['de_otro_usuario', 'inexistente'])

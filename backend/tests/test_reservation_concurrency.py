@@ -16,11 +16,14 @@ import json
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, or_, select, update
 
-from compartido.enums import EstadoCompra, EstadoPago, EstadoReserva, MetodoPago
+from compartido.enums import EstadoCompra, EstadoPago, EstadoReserva, MetodoPago, RolUsuario
+from compartido.security import create_access_token
+from usuarios.models import Usuario
 from despacho.models import Viaje
 from pagos import repository as pagos_repository
 from pagos import service as pagos
@@ -191,6 +194,16 @@ async def compras(db):
     return [(fila[0], fila[1].value) for fila in filas]
 
 
+async def compras_de(db, usuario_id):
+    """Compras de un usuario en orden de inserción, con su estado persistido."""
+    async with db() as session:
+        filas = (await session.execute(
+            select(Compra.id_compra, Compra.estado).where(Compra.id_usuario == usuario_id)
+            .order_by(Compra.id_compra)
+        )).all()
+    return [(fila[0], fila[1].value) for fila in filas]
+
+
 async def compras_activas(db, ahora):
     """Compras activas según C1, calculadas en SQL sobre las tablas: PENDIENTE_PAGO
     con al menos una reserva ACTIVA no vencida."""
@@ -263,18 +276,17 @@ def retener(monkeypatch, modulo, nombre):
     return SimpleNamespace(entrado=entrado, liberar=liberar)
 
 
-def retener_vencimiento(monkeypatch, *, perezoso):
-    """Retener una de las dos rutas del vencimiento.
+def retener_vencimiento(monkeypatch):
+    """Retener la pasada global del vencimiento (planificador y ``crear_compra``).
 
-    ``perezoso=True`` retiene el vencimiento perezoso de ``crear_compra`` y
-    ``abandonar``; ``perezoso=False`` retiene al planificador
-    (``expire_reservations`` / ``expirar_reservas_vencidas`` sin ``usuario_id``).
+    El abandono ya no ejecuta esa pasada: su vencimiento es per-compra y se
+    sincroniza reteniendo ``get_compra_con_reservas`` antes de escribir.
     """
     original = ventas_repository.expirar_reservas_vencidas
     entrado, liberar = asyncio.Event(), asyncio.Event()
 
     async def retenida(session, viaje_id, ahora, *, usuario_id=None):
-        if (usuario_id is not None) is perezoso:
+        if usuario_id is None:
             entrado.set()
             await liberar.wait()
         return await original(session, viaje_id, ahora, usuario_id=usuario_id)
@@ -298,6 +310,68 @@ def observar(motor, condicion):
 # --------------------------------------------------------------------------- #
 # A. Concurrencia real en PostgreSQL.
 # --------------------------------------------------------------------------- #
+async def test_compras_historicas_vencidas_cruzadas_no_interbloquean(api, db, fleet, now):
+    """S8/F2: dos usuarios con compras vencidas en el viaje del otro no se bloquean.
+
+    ``crear_compra`` tomaba dos conjuntos de filas ``compra`` en orden opuesto: el
+    vencimiento de las compras propias del usuario y el de todas las compras del
+    viaje destino. Cada usuario bloqueaba su compra vencida —que vive en el viaje
+    del otro— y después esperaba la del otro: ciclo real y HTTP 500. Un único
+    vencimiento global y ordenado por ``id_compra``, el mismo del planificador,
+    elimina el ciclo. Se repite la carrera para no depender de una sola ejecución.
+    """
+    for iteracion in range(6):
+        tag = f"{iteracion}-{uuid4().hex[:8]}"
+        async with db() as session, session.begin():
+            uno, dos = (
+                Usuario(nombre=f"Uno {tag}", correo=f"uno-{tag}@example.test",
+                        password_hash="fixture", rol=RolUsuario.CLIENTE),
+                Usuario(nombre=f"Dos {tag}", correo=f"dos-{tag}@example.test",
+                        password_hash="fixture", rol=RolUsuario.CLIENTE),
+            )
+            session.add_all([uno, dos])
+        usuarios = [uno.id_usuario, dos.id_usuario]
+        cabeceras = [{"Authorization": f"Bearer {create_access_token(str(usuario))}"}
+                     for usuario in usuarios]
+        viaje_uno = await fleet.trip(now + timedelta(days=3 + 2 * iteracion))
+        viaje_dos = await fleet.trip(now + timedelta(days=4 + 2 * iteracion))
+
+        # Compra histórica de cada usuario en el viaje destino del otro, todavía
+        # PENDIENTE_PAGO, con sus reservas ACTIVA ya vencidas.
+        historicas = []
+        for cabecera, viaje, silla in ((cabeceras[0], viaje_dos, fleet.seats[0]),
+                                       (cabeceras[1], viaje_uno, fleet.seats[1])):
+            historica = body(await buy(api, cabecera, viaje, [silla]), 201)["id_compra"]
+            await age_hold(db, historica, now - timedelta(minutes=1))
+            historicas.append(historica)
+
+        barrera = asyncio.Barrier(2)
+
+        async def crear(cabecera, viaje, silla):
+            await barrera.wait()
+            return await buy(api, cabecera, viaje, [silla])
+
+        async with asyncio.timeout(30):
+            respuestas = await asyncio.gather(
+                crear(cabeceras[0], viaje_uno, fleet.seats[2]),
+                crear(cabeceras[1], viaje_dos, fleet.seats[3]))
+
+        assert sorted(respuesta.status_code for respuesta in respuestas) == [201, 201], [
+            respuesta.text for respuesta in respuestas]
+        assert not any("deadlock detected" in respuesta.text for respuesta in respuestas)
+        creadas = [body(respuesta, 201)["id_compra"] for respuesta in respuestas]
+
+        for usuario, historica, creada in zip(usuarios, historicas, creadas, strict=True):
+            # Una sola compra activa por usuario y la histórica ya no lo está.
+            assert await compras_de(db, usuario) == [
+                (historica, "EXPIRADA"), (creada, "PENDIENTE_PAGO")]
+            vencida = await estado_compra(db, historica)
+            assert (vencida.estado, vencida.estados) == ("EXPIRADA", ["EXPIRADA"])
+            nueva = await estado_compra(db, creada)
+            assert (nueva.estado, nueva.estados) == ("PENDIENTE_PAGO", ["ACTIVA"])
+            assert len(nueva.sillas) == 1
+
+
 async def test_dos_compras_simultaneas_del_mismo_usuario_persisten_una(api, db, fleet, now):
     """S8/F4: dos altas simultáneas del mismo usuario, con silla y viaje distintos.
 
@@ -451,7 +525,7 @@ async def test_abandonar_concurrente_con_la_expiracion_automatica(
     if ganador == "abandono":
         # El planificador ya está en vuelo pero no tocó la base; el abandono
         # libera y luego el vencimiento no encuentra nada que expirar.
-        freno = retener_vencimiento(monkeypatch, perezoso=False)
+        freno = retener_vencimiento(monkeypatch)
         async with asyncio.timeout(20):
             planificador = asyncio.create_task(expirar(db))
             await freno.entrado.wait()
@@ -464,7 +538,7 @@ async def test_abandonar_concurrente_con_la_expiracion_automatica(
         # Las reservas ya vencieron: el abandono está en vuelo y el vencimiento
         # automático decide primero (S14: la vigencia real manda).
         await age_hold(db, compra, now)
-        freno = retener_vencimiento(monkeypatch, perezoso=True)
+        freno = retener(monkeypatch, ventas, "get_compra_con_reservas")
         async with asyncio.timeout(20):
             pendiente = asyncio.create_task(api.post(baja, headers=fleet.buyer))
             await freno.entrado.wait()
@@ -619,7 +693,7 @@ async def test_abandonar_concurrente_con_la_confirmacion_externa(
             resultado = await confirmacion
     else:
         # El abandono espera antes de escribir; la confirmación decide primero.
-        freno = retener_vencimiento(monkeypatch, perezoso=True)
+        freno = retener(monkeypatch, ventas, "get_compra_con_reservas")
         async with asyncio.timeout(20):
             pendiente = asyncio.create_task(api.post(baja, headers=fleet.buyer))
             await freno.entrado.wait()

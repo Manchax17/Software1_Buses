@@ -98,20 +98,21 @@ async def crear_compra(session: AsyncSession, user: Usuario, data: CompraCreate)
             raise ConflictError("El viaje ya inició")
         if len(sillas) != len(ids) or any(s.estado != EstadoSilla.HABILITADA for s in sillas):
             raise ConflictError("Las sillas deben estar habilitadas y pertenecer al bus del viaje")
-        # F4.2 y F4.3: vencimiento perezoso del propio usuario y compra activa única.
-        # Va después de bloquear viaje y sillas para conservar el orden documentado
-        # viaje → compra (S8) y no invertirlo con el vencimiento de este viaje.
-        await repository.expirar_reservas_vencidas(
-            session, None, datetime.now(UTC), usuario_id=user.id_usuario
-        )
-        # C1: la vigencia se decide con la hora real, no con el corte anterior.
-        activa = await repository.get_compra_activa(session, user.id_usuario, datetime.now(UTC))
+        # F2 y F4.2: una sola pasada global y ordenada del vencimiento perezoso,
+        # después de bloquear viaje y sillas para conservar el orden documentado
+        # viaje → compra (S8). Antes se tomaban dos conjuntos acotados en orden
+        # opuesto —las compras del usuario y todas las del viaje destino— y dos
+        # usuarios con compras vencidas cruzadas se bloqueaban mutuamente. El
+        # planificador recorre este mismo orden ascendente de id_compra, así que
+        # un único conjunto ordenado no forma ciclo.
+        await repository.expirar_reservas_vencidas(session, None, corte_expiracion)
+        # F4.3 y C1: la compra activa se decide con el mismo corte ya aplicado.
+        activa = await repository.get_compra_activa(session, user.id_usuario, corte_expiracion)
         if activa is not None:
             raise CompraActivaExistente(
                 f"Ya tienes una compra pendiente (id {activa.id_compra}). "
                 "Continúa con el pago o abandónala antes de crear otra"
             )
-        await repository.expirar_reservas_vencidas(session, viaje.id_viaje, corte_expiracion)
         # Usar el mismo corte para no dar por libres reservas que no se expiraron.
         ocupadas = await repository.sillas_ocupadas(session, viaje.id_viaje, ids, corte_expiracion)
         # Expirar reservas puede esperar a que otra transacción libere una compra.
@@ -298,16 +299,16 @@ async def obtener_compra_pendiente(
 async def abandonar_compra(session: AsyncSession, compra_id: int, user: Usuario) -> AbandonoOut:
     """Abandonar una compra no completada y liberar sus sillas (C2, F1, F3).
 
-    Orden de bloqueos: vencimiento perezoso del usuario (compras por id) →
-    compra FOR UPDATE → reserva_silla FOR UPDATE → lectura de pago e intentos.
-    No se toma el bloqueo consultivo: el punto de serialización del abandono es
-    la fila de la compra y pedirlo antes invertiría el orden de crear_compra
-    (F4.5). Sin reembolsos, transacciones ni tiquetes, y sin borrar filas.
+    Orden de bloqueos: compra FOR UPDATE → reserva_silla FOR UPDATE → lectura de
+    pago e intentos. No se toma el bloqueo consultivo (F4.5) ni se ejecuta una
+    pasada global de vencimiento: el punto de serialización es la fila de la
+    compra y el vencimiento se aplica acotado a ella, sin bloquear filas ajenas.
+    Sin reembolsos, transacciones ni tiquetes, y sin borrar filas. Toda salida
+    correcta —repetición idempotente, compra ya terminal o abandono real— pasa
+    por el único commit del final, de modo que ninguna pierde sus escrituras ni
+    retiene bloqueos hasta el cierre de la sesión.
     """
     try:
-        await repository.expirar_reservas_vencidas(
-            session, None, datetime.now(UTC), usuario_id=user.id_usuario
-        )
         compra = await get_compra_con_reservas(session, compra_id, bloquear=True)
         if compra is None or (
             compra.id_usuario != user.id_usuario and user.rol != RolUsuario.ADMINISTRADOR
@@ -315,9 +316,23 @@ async def abandonar_compra(session: AsyncSession, compra_id: int, user: Usuario)
             # Mismo criterio de propiedad que obtener_compra, sin filtrar existencia.
             raise NotFoundError("Compra no encontrada")
         reservas = await get_reservas_compra(session, compra_id, bloquear=True)
+        ahora = datetime.now(UTC)
+        # F2: vencimiento acotado a esta compra, ya con sus filas bloqueadas. Es la
+        # misma regla del planificador —reservas ACTIVA vencidas → EXPIRADA y
+        # compra PENDIENTE_PAGO sin reservas vigentes → EXPIRADA— sin tocar filas
+        # ajenas ni invertir el orden de bloqueos de crear_compra.
+        activas = [reserva for reserva in reservas if reserva.estado == EstadoReserva.ACTIVA]
+        if (
+            compra.estado == EstadoCompra.PENDIENTE_PAGO
+            and activas
+            and all(reserva.fecha_hora_expiracion <= ahora for reserva in activas)
+        ):
+            for reserva in activas:
+                reserva.estado = EstadoReserva.EXPIRADA
+            compra.estado = EstadoCompra.EXPIRADA
         if compra.estado == EstadoCompra.ABANDONADA:
             # Repetición idempotente: no se escribe nada y las sillas ya no se retienen.
-            return AbandonoOut(
+            respuesta = AbandonoOut(
                 id_compra=compra.id_compra,
                 estado=compra.estado,
                 abandonada=True,
@@ -325,10 +340,10 @@ async def abandonar_compra(session: AsyncSession, compra_id: int, user: Usuario)
                 fecha_hora_abandono=compra.fecha_hora_abandono,
                 mensaje="La compra ya estaba abandonada y sus sillas siguen disponibles",
             )
-        if compra.estado in (EstadoCompra.EXPIRADA, EstadoCompra.RECHAZADA):
+        elif compra.estado in (EstadoCompra.EXPIRADA, EstadoCompra.RECHAZADA):
             # S7 Caso B: la compra ya es terminal y sus sillas ya están libres. Se
-            # responde 200 sin escribir, conservando el historial financiero.
-            return AbandonoOut(
+            # responde 200 sin liberar nada, conservando el historial financiero.
+            respuesta = AbandonoOut(
                 id_compra=compra.id_compra,
                 estado=compra.estado,
                 abandonada=False,
@@ -336,27 +351,29 @@ async def abandonar_compra(session: AsyncSession, compra_id: int, user: Usuario)
                 fecha_hora_abandono=compra.fecha_hora_abandono,
                 mensaje="La compra ya no está activa y sus sillas ya están disponibles",
             )
-        ahora = datetime.now(UTC)
-        puede_abandonar, motivo, _ = await _evaluar_abandono(session, compra, reservas, ahora)
-        if not puede_abandonar:
-            raise AbandonoNoSeguro(motivo)
-        liberadas = [
-            reserva.id_silla for reserva in reservas if reserva.estado == EstadoReserva.ACTIVA
-        ]
-        for reserva in reservas:
-            if reserva.estado == EstadoReserva.ACTIVA:
-                reserva.estado = EstadoReserva.LIBERADA
-        compra.estado = EstadoCompra.ABANDONADA
-        compra.fecha_hora_abandono = ahora
+        else:
+            puede_abandonar, motivo, _ = await _evaluar_abandono(session, compra, reservas, ahora)
+            if not puede_abandonar:
+                raise AbandonoNoSeguro(motivo)
+            liberadas = [
+                reserva.id_silla for reserva in reservas if reserva.estado == EstadoReserva.ACTIVA
+            ]
+            for reserva in reservas:
+                if reserva.estado == EstadoReserva.ACTIVA:
+                    reserva.estado = EstadoReserva.LIBERADA
+            compra.estado = EstadoCompra.ABANDONADA
+            compra.fecha_hora_abandono = ahora
+            respuesta = AbandonoOut(
+                id_compra=compra.id_compra,
+                estado=compra.estado,
+                abandonada=True,
+                sillas_liberadas=liberadas,
+                fecha_hora_abandono=compra.fecha_hora_abandono,
+                mensaje="La compra fue abandonada y sus sillas vuelven a estar disponibles",
+            )
+        # Punto único de confirmación: las tres salidas correctas escriben aquí.
         await session.commit()
-        return AbandonoOut(
-            id_compra=compra.id_compra,
-            estado=compra.estado,
-            abandonada=True,
-            sillas_liberadas=liberadas,
-            fecha_hora_abandono=compra.fecha_hora_abandono,
-            mensaje="La compra fue abandonada y sus sillas vuelven a estar disponibles",
-        )
+        return respuesta
     except Exception:
         await session.rollback()
         raise
