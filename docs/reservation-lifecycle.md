@@ -167,9 +167,11 @@ crea reservas.
 }
 ```
 
-Errores: `404` si la compra no existe o pertenece a otro usuario (mismo criterio que
-`GET /api/compras/{id}`, sin revelar existencia); `409` con
-`code = "abandono_no_seguro"` cuando hay actividad financiera que impide liberar.
+Errores: `404` si la compra no existe o pertenece a otro usuario, sin revelar existencia.
+Es deliberadamente más estricto que `GET /api/compras/{id}`, que responde `403 sin_permiso`
+para una compra ajena (comportamiento previo conservado sin cambios); el abandono prefiere
+no distinguir «no existe» de «no es tuya». `409` con `code = "abandono_no_seguro"` cuando
+hay actividad financiera que impide liberar.
 
 Una compra ya terminal (`ABANDONADA`, `EXPIRADA` o `RECHAZADA`) responde `200` sin
 escribir: no queda ninguna silla retenida y se conserva el historial financiero, que es
@@ -223,10 +225,23 @@ Orden único en todas las rutas del ciclo de vida:
 4. `reserva_silla` en `FOR UPDATE`;
 5. `pago` / `wompi_intento` (lectura o `FOR UPDATE`).
 
-`abandonar` toma primero el vencimiento perezoso del usuario (que bloquea sus compras
-por `id_compra`), luego `compra FOR UPDATE` y después `reserva_silla FOR UPDATE`. **No**
-toma el bloqueo consultivo: hacerlo invertiría el orden e introduciría un interbloqueo
-con `crear_compra`, que sí lo tiene y puede esperar por esa misma fila de compra.
+`abandonar` bloquea **sólo esta compra** (`FOR UPDATE`) y después sus reservas; el
+vencimiento perezoso que aplica está acotado a esa misma compra, así que la operación
+nunca toma filas de otras compras. **No** toma el bloqueo consultivo: hacerlo invertiría
+el orden e introduciría un interbloqueo con `crear_compra`, que sí lo tiene.
+
+Sólo hay **dos** transacciones que bloqueen varias filas `compra`, y ambas recorren el
+conjunto completo en el mismo orden ascendente de `id_compra`: el vencimiento global de
+`crear_compra` y el job del planificador. Una lectura (`GET /pendiente`) o un abandono
+toman como máximo un subconjunto de ese orden, nunca uno invertido.
+
+> Corrección posterior a la primera implementación: la versión inicial llamaba a
+> `expirar_reservas_vencidas` dos veces dentro de `crear_compra`, una acotada al usuario
+> y otra al viaje. Son dos conjuntos de filas `compra` adquiridos en órdenes distintos y
+> producían un interbloqueo real (verificado: 9/10 en servicio y 10/12 como `500` HTTP)
+> cuando dos usuarios tienen compras históricas vencidas en el viaje del otro. Se
+> sustituyeron por **una sola** pasada global y ordenada, que además es el mismo orden que
+> usa el planificador.
 
 `pagar_simulado` y `iniciar_intento` ya bloquean `compra FOR UPDATE` y luego las
 reservas; `conciliar` bloquea la compra y después el intento y la transacción. El
@@ -237,6 +252,7 @@ abandono se serializa contra todos ellos en la fila de la compra.
 | Carrera | Resultado garantizado |
 |---|---|
 | Dos creaciones simultáneas del mismo usuario | El consultivo serializa: una crea, la otra recibe `compra_activa_existente`. |
+| Dos creaciones de usuarios distintos con compras históricas vencidas cruzadas | Un único vencimiento global en orden ascendente: ambas crean (`201`, `201`) y ninguna sufre interbloqueo. |
 | Dos usuarios por la misma silla | El índice parcial `uq_reserva_silla_activa_confirmada` y el bloqueo `FOR KEY SHARE` de sillas: uno gana, el otro recibe conflicto de silla (comportamiento previo conservado). |
 | Abandono vs. creación | La creación espera el bloqueo de la compra en el vencimiento perezoso y, tras el `commit` del abandono, no encuentra compra activa. |
 | Abandono vs. expiración automática | Ambos bloquean la compra: si expira primero, el abandono es una repetición idempotente sin liberar nada. |
@@ -315,8 +331,8 @@ cd backend && PYTHONPATH=$PWD/scripts .venv/bin/python -m pytest -q
 
 | Medición | Línea base (`46249bc`, copia limpia) | Rama `fix/reservation-lifecycle` |
 |---|---|---|
-| Suite backend completa | 504 passed | 534 passed (0 fallos) |
-| Suite frontend (`npm test`) | 8 archivos / 128 pruebas | 9 archivos / 138 pruebas |
+| Suite backend completa | 504 passed | 537 passed (0 fallos) |
+| Suite frontend (`npm test`) | 8 archivos / 128 pruebas | 9 archivos / 143 pruebas |
 | `npm run typecheck` | sin errores | sin errores |
 | `npm run build` | correcto | correcto |
 
@@ -324,9 +340,9 @@ cd backend && PYTHONPATH=$PWD/scripts .venv/bin/python -m pytest -q
 
 | Comando | Resultado |
 |---|---|
-| `pytest -q tests/test_reservation_lifecycle.py` | 12 passed |
-| `pytest -q tests/test_reservation_concurrency.py` | 18 passed |
-| `pytest -q tests/test_wompi_intents.py tests/test_reservation_lifecycle.py` | 24 passed |
+| `pytest -q tests/test_reservation_lifecycle.py` | 14 passed |
+| `pytest -q tests/test_reservation_concurrency.py` | 19 passed (una de ellas repite la carrera 6 veces) |
+| `pytest -q tests/test_wompi_intents.py tests/test_reservation_lifecycle.py` | 26 passed |
 | `pytest -q tests/test_seed_escenarios.py` | 2 passed |
 | `pytest -q tests/test_ventas.py` | 13 passed |
 | `pytest -q tests/test_integration_postgres.py -k migracion` | 1 passed |
@@ -415,6 +431,10 @@ controladas (`Transaction` construida en la prueba).
    reciba `conflicto` de silla y no `compra_activa_existente`. El escenario queda más
    exigente que antes, no más laxo.
 
+Un tercer defecto y dos observaciones aparecieron en la verificación independiente posterior y se
+tratan en 11.10: el interbloqueo de `crear_compra`, las escrituras descartadas del abandono
+idempotente y la recuperación silenciosa del `409` en el frontend.
+
 ### 11.8 Pruebas no ejecutadas
 
 - No se ejecutó la suite contra Wompi Sandbox real ni contra AWS; no se desplegó nada.
@@ -444,16 +464,42 @@ Resultado: linaje `review-e53beb23e509f2fb`, tres lentes (`review-risk`,
   protección no dependa de esa restricción.
 - **Validador dirigido**: aprobado. La autoridad quedó consumida por la confirmación exacta.
 
-Hallazgos informativos posteriores a la aprobación, no bloqueantes y no aplicados en este
-candidato (trabajo separado):
+### 11.10 Verificación independiente y correcciones posteriores
 
-- R3-002 / R4-002: la salida idempotente temprana de `abandonar_compra` no confirma la
-  transacción, así que descarta las escrituras del vencimiento perezoso de esa misma
-  petición. No expone estado incorrecto (la vigencia se decide por fecha real y el
-  planificador vuelve a marcarlas), pero desaprovecha trabajo y retiene el bloqueo hasta el
-  cierre de la sesión.
-- R4-003: en el `409 compra_activa_existente`, si la recarga de la compra pendiente falla
-  (red, 500 o sesión vencida), el checkout no muestra ninguna explicación.
+Una verificación independiente sobre el candidato aprobado encontró un **defecto real**
+que la revisión nativa no había visto, además de tres hallazgos informativos. Todos se
+corrigieron después de agotar la autoridad anterior, así que la aprobación de la sección
+11.9 **no cubre** este último candidato (ver 11.11).
+
+**DEFECTO — interbloqueo en `crear_compra`** (reproducido 9/10 en servicio y 10/12 como
+`500` HTTP). La función tomaba dos conjuntos de filas `compra` en órdenes distintos: el
+vencimiento acotado al usuario y el acotado al viaje destino. Dos usuarios con compras
+`PENDIENTE_PAGO` ya vencidas en el viaje del otro se bloqueaban mutuamente
+(`DeadlockDetectedError` sobre `SELECT compra … FOR UPDATE`).
+
+Corrección: `crear_compra` ejecuta **una sola** pasada global y ordenada
+(`expirar_reservas_vencidas(session, None, corte)`), el mismo orden ascendente de
+`id_compra` que usa el planificador; el abandono ya no ejecuta ninguna pasada global y
+vence únicamente su propia compra después de bloquearla. Sólo dos transacciones bloquean
+varias filas `compra` y ambas lo hacen en el mismo orden.
+
+**R3-002 / R4-002 — escrituras perdidas en el abandono idempotente.** Las ramas de salida
+temprana no confirmaban la transacción, así que la sesión de la petición descartaba el
+vencimiento perezoso y retenía los bloqueos hasta el cierre. Corrección sin `commit()`
+suelto: todas las salidas correctas construyen su respuesta y llegan a **un único
+`commit`** al final; el camino de error conserva `rollback`.
+
+**R4-003 — fallo de recuperación silencioso en el frontend.** Ahora la recuperación es
+explícita y cada desenlace tiene salida visible: compra recuperada → aviso S9; fallo de red
+o 5xx → mensaje con «Reintentar»; `401/403` → mensaje de sesión expirada con enlace a
+`/ingresar`; compra ya vencida → mensaje con vuelta al mapa de sillas. Ningún desenlace
+crea una compra, abandona una reserva ni reinicia el temporizador.
+
+Pruebas de regresión añadidas con PostgreSQL real y lectura desde sesiones independientes:
+la carrera de compras vencidas cruzadas (6 repeticiones, sin `deadlock detected`, `201`/`201`),
+la repetición de abandono que no escribe ni toca filas ajenas, y el vencimiento del abandono
+que sí queda persistido. En el frontend, cuatro caminos de recuperación (éxito, red, 5xx,
+401) más el caso de compra ya vencida, comprobando que nunca se crea ni se abandona nada.
 
 ## 12. Limitaciones y escenarios no verificados
 

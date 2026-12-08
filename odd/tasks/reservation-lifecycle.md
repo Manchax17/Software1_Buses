@@ -77,7 +77,7 @@ Idempotencia: la segunda llamada devuelve `200`, `abandonada = true`, `sillas_li
 En este orden; la primera regla que aplica decide:
 
 1. `estado == ABANDONADA` → no permitido, «La compra ya había sido abandonada».
-2. `estado in (EXPIRADA, RECHAZADA)` → no se marca `ABANDONADA`, pero la operación responde `200` con `abandonada = false` y sin liberar nada (Caso B): la compra ya es terminal y sus sillas ya están disponibles; la UI muestra `puede_abandonar = false` con el motivo.
+2. `estado in (EXPIRADA, RECHAZADA)` → no se marca `ABANDONADA`, pero la operación responde `200` con `abandonada = false` y sin liberar nada (Caso B): la compra ya es terminal y sus sillas ya están disponibles. C1 nunca devuelve compras terminales (exige estado `PENDIENTE_PAGO` con reserva vigente), así que la interfaz jamás ofrece abandonarlas; este `200` cubre llamadas directas o carreras en las que la compra vence mientras el usuario decide.
 3. `estado == PAGADA` o alguna reserva `CONFIRMADA` o algún tiquete `VENDIDO` → no permitido, «La compra ya fue pagada. Usa la cancelación de tiquetes.» (Caso E).
 4. Existe `Pago` con `estado == APROBADO` → no permitido (Caso E).
 5. Existe `WompiIntento` de la compra con `abierto == True` o `estado_financiero in (PENDIENTE, APROBADO, CONCILIACION_MANUAL)` → no permitido, explicación de que la referencia externa todavía puede cobrarse y que las sillas se conservan hasta la expiración (Casos C, D, G). Se evalúan **todos** los intentos de la compra, nunca sólo el más reciente: un intento antiguo todavía cobrable no puede quedar oculto por otro posterior.
@@ -89,7 +89,20 @@ No se consulta la pasarela dentro de la operación: el estado almacenado lo mant
 
 ### F2. Vencimiento perezoso
 
-`repository.expirar_reservas_vencidas(session, viaje_id, now)` gana un filtro opcional `usuario_id: int | None = None` que restringe a las compras de ese usuario; con `None` conserva exactamente el comportamiento global del planificador. `crear_compra` y `abandonar` lo invocan con el usuario antes de decidir, de modo que una reserva vencida nunca se considera válida aunque el planificador todavía no haya pasado (S14).
+`repository.expirar_reservas_vencidas(session, viaje_id, now, *, usuario_id=None)` gana dos
+filtros opcionales; con `None` conserva exactamente el comportamiento global del planificador.
+
+- **`crear_compra`** ejecuta **una sola** pasada global (`viaje_id=None`, `usuario_id=None`):
+  bloquea todas las compras con reservas vencidas en orden ascendente de `id_compra`, que es
+  el mismo orden del planificador. Usar dos conjuntos acotados (usuario y viaje) producía un
+  interbloqueo real entre dos usuarios con compras vencidas cruzadas; con un conjunto único y
+  ordenado no hay ciclo.
+- **`abandonar_compra`** no ejecuta ninguna pasada global: bloquea sólo su compra y aplica
+  la misma regla acotada a esa compra (reservas `ACTIVA` vencidas → `EXPIRADA`; compra
+  `PENDIENTE_PAGO` sin reservas vigentes → `EXPIRADA`).
+- **`obtener_compra_pendiente`** usa el filtro por usuario: un subconjunto del mismo orden.
+
+Una reserva vencida nunca se considera válida aunque el planificador no haya pasado (S14).
 
 ### F3. Mutación del abandono
 
@@ -98,12 +111,12 @@ No se consulta la pasarela dentro de la operación: el estado almacenado lo mant
 ### F4. Regla de una compra activa (C3) + concurrencia
 
 1. `pg_advisory_xact_lock(7311, :id_usuario)` como **primera** sentencia de `crear_compra` (constante `BLOQUEO_COMPRA_USUARIO = 7311`), liberada automáticamente por el commit/rollback de la transacción existente.
-2. Vencimiento perezoso del propio usuario (F2).
+2. Vencimiento perezoso en una sola pasada global y ordenada (F2).
 3. Comprobación de compra activa según C1; si existe → `compra_activa_existente`.
 4. Sin índice único sobre `estado`: bloquearía compras nuevas por registros históricos `PENDIENTE_PAGO` cuyas reservas ya expiraron (S8). La invariancia la sostiene el bloqueo consultivo más el vencimiento perezoso. No se añade restricción de unicidad por usuario.
 5. `abandonar` **no** toma el bloqueo consultivo: su punto de serialización es `compra … FOR UPDATE` y tomar el consultivo invertiría el orden e introduciría interbloqueo con `crear_compra` (que sí lo tiene y puede esperar por esa misma fila en el vencimiento perezoso).
 
-Orden de bloqueos documentado (mismo en todas las rutas): consultivo de usuario → `viaje`/`silla_bus` `FOR KEY SHARE` → `compra FOR UPDATE` (por `id_compra` cuando son varias) → `reserva_silla FOR UPDATE` → `pago`/`wompi_intento` (lectura o `FOR UPDATE`). `abandonar`: vencimiento perezoso del usuario (compras por id) → `compra FOR UPDATE` → `reserva_silla FOR UPDATE` → lectura de pago/intentos.
+Orden de bloqueos documentado (mismo en todas las rutas): consultivo de usuario → `viaje`/`silla_bus` `FOR KEY SHARE` → `compra FOR UPDATE` (por `id_compra` ascendente cuando son varias) → `reserva_silla FOR UPDATE` → `pago`/`wompi_intento` (lectura o `FOR UPDATE`). `abandonar`: `compra FOR UPDATE` → `reserva_silla FOR UPDATE` → lectura de pago/intentos, con vencimiento perezoso acotado a esa compra y un único `commit` al final del camino correcto. Sólo dos transacciones bloquean varias filas `compra` —el vencimiento global de `crear_compra` y el job del planificador— y ambas lo hacen en orden ascendente de `id_compra`; el resto toma subconjuntos de ese mismo orden.
 
 ## Tasks
 
@@ -115,6 +128,9 @@ Orden de bloqueos documentado (mismo en todas las rutas): consultivo de usuario 
 - T6 [S15] Pruebas frontend del panel, la confirmación de abandono, el estado propio del mapa y el temporizador; ruta: gentle-ai-worker; estado: done (10 pruebas nuevas); commit: ef4ec6c.
 - T7 [S15] Regresión: suite backend, suite frontend, `tsc --noEmit`, build de producción, validación de migraciones; ruta: parent; estado: done (backend 534, frontend 138, migraciones probadas).
 - T8 [S13,S16] `docs/reservation-lifecycle.md` con diagramas, contratos, estrategia de concurrencia, evaluación de limitación de frecuencia y resultados reales; ruta: parent; estado: done; commit: 71fd7e2.
+- T10 [S6,S8,S14] Corregir el interbloqueo de `crear_compra` (un solo vencimiento global ordenado) y el defecto transaccional del abandono (vencimiento acotado a la compra y un único punto de confirmación); ruta: gentle-ai-worker; estado: in_progress.
+- T11 [S9,S11,S12] Corregir R4-003: recuperación explícita del 409 `compra_activa_existente` con error visible, reintento y manejo de sesión expirada; ruta: gentle-ai-worker; estado: in_progress.
+- T12 [S15,S16] Suites completas, nueva revisión nativa del candidato corregido y documentación de resultados; ruta: parent; estado: pending.
 - T9 [S1] Commits por unidad de trabajo en `fix/reservation-lifecycle`, sin push ni merge; ruta: parent; estado: done. Forma de entrega: 6 commits sobre `origin/develop`; el historial de `develop` ya acumula 70+ commits propios respecto de `main`, así que el PR debe apuntar a `develop`, nunca a `main`, y conviene revisarlo por unidades (backend, UI, pruebas, docs).
 
 
@@ -130,3 +146,5 @@ Orden de bloqueos documentado (mismo en todas las rutas): consultivo de usuario 
 - L8: Revisión nativa RDD (linaje `review-e53beb23e509f2fb`, escalada a `high` por código compartido y contrato nuevo). El refuter corroboró R1-001/R4-001 (evaluar todos los intentos Wompi, no sólo el último) y R3-001 (Caso B: el abandono de una compra `RECHAZADA` debe permitirse). Corrección aplicada en `a8496db`; el validador dirigido aprobó y la autoridad quedó consumida. Hallazgos informativos R3-002, R4-002 y R4-003 quedan como trabajo separado.
 - L9: Resultados reales: suite backend `534 passed` (línea base `504`), frontend `9 archivos / 138 pruebas` (línea base `8 / 128`), `typecheck` y `build` correctos, migración 0006 probada en PostgreSQL descartable, incluida la negativa del downgrade con compras abandonadas. La aprobación nativa cubre el candidato hasta `a8496db`; los commits posteriores son sólo documentación.
 - L10: Defectos preexistentes del entorno encontrados y no ocultados: `python -m pytest -q` no recolecta `tests/test_seed_guard.py` sin `PYTHONPATH` absoluto, y `backend/scripts` no es un paquete importable, lo que rompe dos pruebas de `tests/test_seed_prod.py` en un worktree limpio. Se documentó la invocación correcta para la comparación con la línea base.
+- L11: Verificación independiente sobre el candidato aprobado (`801390a`). Confirmados: lectura que no extiende la expiración (hash de filas idéntico), seguridad del abandono (cero filas financieras), integridad Wompi (aprobación tardía → 0 tiquetes, incidencia + obligación pendiente), migración 0006 (upgrade, downgrade que se niega, datos intactos), contrato C1/C2 y uso del contrato en el frontend. **Defecto real encontrado**: interbloqueo en `crear_compra` (9/10 en servicio, 10/12 como `500` HTTP) por tomar dos conjuntos de filas `compra` en órdenes opuestos. También señaló R3-002/R4-002 (escrituras del vencimiento perezoso descartadas en la salida idempotente) y R4-003 (recuperación del 409 silenciada en el frontend), y dos imprecisiones de la documentación: el `404` del abandono es más estricto que el `403` preexistente de `GET /compras/{id}`, y la coletilla de F1.2 sobre la UI era inalcanzable porque C1 nunca devuelve compras terminales.
+- L12: Correcciones aplicadas tras la verificación. (a) `crear_compra` ejecuta una sola pasada global y ordenada del vencimiento (`id_compra` ascendente, el mismo orden del planificador) en lugar de dos conjuntos acotados; (b) `abandonar_compra` ya no ejecuta pasada global: bloquea su compra, aplica el vencimiento acotado a ella y todas las salidas correctas pasan por un único `commit`; (c) el frontend muestra el resultado de la recuperación del 409 con reintento y manejo de sesión expirada. Pruebas nuevas: carrera de compras vencidas cruzadas (6 repeticiones), repetición de abandono sin escrituras ni filas ajenas, vencimiento persistido del abandono, y cuatro caminos de recuperación en el frontend.
