@@ -60,7 +60,7 @@ El frontend carga `https://checkout.wompi.co/widget.js` una sola vez y abre el w
 | `instance.open(callback)` | El callback es obligatorio y recibe `{ transaction: { id, status } }` cuando la transacción termina dentro del widget. |
 | Origen de los datos | Todo llega del backend en `POST /api/pagos/wompi/iniciar`; el navegador no calcula importes ni firmas. |
 
-Parámetros revisados: `currency` y `amountInCents` salen del intento persistido; `reference` se confirmó antes de responder; `publicKey` es la llave pública de Sandbox; `signature.integrity` se calcula en el backend; `redirectUrl` apunta a `/compra/resultado/<id_compra>`. No se envía `expirationTime`: es opcional y, al usarlo, la firma de integridad debe incluir la fecha de expiración, lo que exige cambiar ambos lados a la vez.
+Parámetros revisados: `currency` y `amountInCents` salen del intento persistido; `reference` se confirmó antes de responder; `publicKey` es la llave pública de Sandbox; `signature.integrity` se calcula en el backend. `redirectUrl` es opcional y solo se incluye en un origen HTTPS público: se omite en localhost, en loopback (`127.0.0.0/8`, `::1`, `*.localhost`) y en cualquier origen sin HTTPS. No se envía `expirationTime`: es opcional y, al usarlo, la firma de integridad debe incluir la fecha de expiración, lo que exige cambiar ambos lados a la vez.
 
 ### Causa del error «No se pudo abrir la pasarela de pagos de Wompi»
 
@@ -73,6 +73,31 @@ Parámetros revisados: `currency` y `amountInCents` salen del intento persistido
 - `describeWidgetFailure` normaliza `Error` y cadenas, quita el prefijo del SDK, colapsa espacios, limita el texto y redacta el token completo de claves (`pub_`/`prv_`), secretos (`*_integrity_`/`*_events_`) —incluidos guiones y guiones bajos internos— y hashes de 32 o más caracteres hexadecimales.
 - Los dobles de prueba reproducen el contrato real: lanzan la misma cadena si `open()` no recibe función y entregan `{ transaction }` al callback.
 
+### Evidencia experimental: 403 de CloudFront con redirect-url local
+
+Con el callback ya corregido, el Widget abría pero quedaba cargando. Pruebas reales con cURL contra `checkout.wompi.co`:
+
+| Petición | Resultado |
+|---|---|
+| `GET /p/` sin parámetros | 200 |
+| Petición completa del Widget con `redirect-url=http://localhost:5173/compra/resultado/7` | **403** (CloudFront) |
+| La misma petición quitando solo `redirect-url`, con importe, referencia, llave pública, firma y cabeceras intactos | 200 |
+
+Conclusión: CloudFront rechaza el origen local en `redirect-url`; no es un problema de importe, referencia, llave ni firma.
+
+### Solución: redirectUrl opcional y callback como retorno local
+
+- `WidgetCheckoutOptions.redirectUrl` es opcional y la clave se **omite** por completo (no vacía ni `undefined`) cuando el origen es loopback o no es HTTPS.
+- En un despliegue HTTPS público se conserva `redirectUrl` y la redirección la resuelve Wompi.
+- Sin `redirectUrl`, el callback navega a `/compra/resultado/<id_compra>`. El callback **ignora el resultado del widget**: no lee `transaction.status`, no aprueba pagos, no emite tiquetes ni modifica estados. La página de resultados consulta al backend, que sigue siendo la autoridad financiera.
+- Pruebas de regresión: `widgetRedirectUrl` para `localhost`, `*.localhost`, `127.0.0.1`, `127.8.9.10`, `[::1]`, HTTPS público y origen público sin HTTPS; `widgetResultPath` para la navegación; y una prueba de punta a punta que verifica que el callback no agrega ninguna petición mutante y que no aparecen tiquetes.
+
+### Consulta de estado en local
+
+`GET /api/pagos/wompi/estado/{id_compra}` lee solo la base local (intento, compra y tiquetes): no consulta al proveedor ni espera webhooks. Como Wompi no puede entregar webhooks a localhost, en desarrollo el intento queda en `PENDIENTE` después del pago y la página de resultados no muestra tiquetes. Es el comportamiento correcto: el navegador no confirma nada.
+
+Para cerrar la prueba en local, un administrador toma el **ID externo** que muestra el panel de Wompi y lo reconcilia con `POST /api/admin/wompi/conciliar`. Esa vía ya existe: consulta el proveedor con la llave privada, verifica importe, moneda y referencia, y emite los tiquetes de forma atómica si corresponde. No hace falta cambiar el backend: el flujo local es Widget → callback → página de resultados (`PENDIENTE`) → conciliación administrativa → `EMITIDO`.
+
 ### Repetir la prueba local del widget
 
 1. `docker compose up -d postgres` y, en `backend/`, `uvicorn main:app --app-dir src --reload --port 8003`.
@@ -80,8 +105,8 @@ Parámetros revisados: `currency` y `amountInCents` salen del intento persistido
 3. En `frontend/`, creá `frontend/.env.local` con `VITE_WOMPI_ENABLED=true` y ejecutá `npm run dev` (portal en <http://localhost:5173>).
 4. Elegí un viaje, seleccioná una silla, completá un pasajero y reservá; después pulsá **Pagar con Wompi (sandbox)**.
 5. La prueba pasa si se abre el modal de Wompi con el importe y la referencia del intento. Si algo falla, el panel muestra «No se pudo abrir la pasarela de pagos de Wompi» seguido de un «Detalle del SDK» ya redactado.
-6. Completá el pago con una tarjeta de prueba de Sandbox y volvé por la redirección a `/compra/resultado/<id_compra>`: la página consulta al backend y solo muestra tiquetes cuando el servidor los emitió.
-7. Repetí con un pago rechazado y con el webhook perdido (conciliación manual por ID). Los pasos 5 a 7 no se acreditan con dobles: exigen Sandbox real.
+6. Completá el pago con una tarjeta de prueba de Sandbox. En local el Widget no redirige: al terminar, el callback te lleva a `/compra/resultado/<id_compra>`, que consulta al backend y, sin webhook, muestra `PENDIENTE` sin tiquetes.
+7. Conciliá desde el panel administrativo con el ID externo que muestra Wompi y volvé a consultar: los tiquetes aparecen solo si el servidor los emitió. Repetí con un pago rechazado y con el webhook perdido. Los pasos 5 a 7 no se acreditan con dobles: exigen Sandbox real.
 
 Verificación automática del frontend: `npm test`, `npm run typecheck` y `npm run build` en `frontend/`.
 

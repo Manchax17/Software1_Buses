@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import { api } from "../lib/api";
+import { widgetCheckoutOptions, widgetRedirectUrl, widgetResultPath } from "../pages/PurchasePage";
 import { AuthProvider } from "../lib/auth";
-import type { Usuario, WompiEstado } from "../lib/types";
+import type { Usuario, WompiEstado, WompiInicio } from "../lib/types";
 
 const WIDGET_SRC = "https://checkout.wompi.co/widget.js";
 const SESSION_TOKEN = "sesion-de-prueba";
@@ -60,7 +61,7 @@ const compra = {
   ],
 };
 
-const inicio = {
+const inicio: WompiInicio = {
   id_compra: 55,
   referencia: "REF-55",
   monto_centavos: 4_000_000,
@@ -101,7 +102,7 @@ type WidgetOptions = {
   reference: string;
   publicKey: string;
   signature: { integrity: string };
-  redirectUrl: string;
+  redirectUrl?: string;
 };
 
 type WidgetResult = { transaction: { id: string; status: string } };
@@ -279,13 +280,15 @@ describe("compra con Wompi", () => {
       reference: "REF-55",
       publicKey: "pub_test_prueba",
       signature: { integrity: "firma-integridad-de-prueba" },
-      redirectUrl: `${window.location.origin}/compra/resultado/55`,
     });
+    // En localhost la URL de redirección provoca un 403 de CloudFront, así que
+    // la clave debe omitirse por completo, no enviarse vacía ni undefined.
+    expect("redirectUrl" in created[0]).toBe(false);
     expect(callsTo("/api/pagos/wompi/iniciar")).toHaveLength(1);
     expect(typeof widgetCallback).toBe("function");
   });
 
-  it("entrega un callback a open y no confirma la compra con el resultado del widget", async () => {
+  it("navega a la página de resultados desde el callback sin confirmar la compra", async () => {
     await startCheckout();
     fireEvent.click(screen.getByRole("button", { name: /Pagar con Wompi/i }));
 
@@ -296,18 +299,21 @@ describe("compra con Wompi", () => {
     await waitFor(() => expect(checkoutOpen).toHaveBeenCalledTimes(1));
     expect(typeof widgetCallback).toBe("function");
 
-    const solicitudesAntes = fetchMock.mock.calls.length;
+    const mutaciones = () =>
+      fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET");
+    const mutacionesAntes = mutaciones().length;
+
     await act(async () => {
       widgetCallback!({ transaction: { id: "01-123", status: "APPROVED" } });
-      widgetCallback!({ transaction: { id: "01-123", status: "DECLINED" } });
     });
 
-    // El callback es informativo: ni emite tiquetes ni vuelve a llamar al
-    // servidor. La autoridad financiera sigue en el backend.
-    expect(fetchMock.mock.calls).toHaveLength(solicitudesAntes);
+    // Sin redirectUrl, el callback solo navega: la página de resultados vuelve
+    // a consultar al backend, que sigue siendo la autoridad financiera.
+    expect(await screen.findByText(estadoPendiente.mensaje)).toBeInTheDocument();
+    expect(callsTo("/api/pagos/wompi/estado/55")).toHaveLength(1);
+    expect(mutaciones()).toHaveLength(mutacionesAntes);
     expect(screen.queryByText(/Tiquetes emitidos/i)).toBeNull();
     expect(screen.queryByRole("link", { name: /Ver mis tiquetes/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /Pagar con Wompi/i })).toBeInTheDocument();
   });
 
   it("diagnostica el error real del SDK sin exponer claves ni firmas", async () => {
@@ -502,5 +508,51 @@ describe("retorno desde la pasarela", () => {
       });
     }
     expect(estadoSpy.mock.calls).toHaveLength(consultas);
+  });
+});
+
+describe("redirectUrl del widget según el origen", () => {
+  const compra = { id_compra: 55 };
+  const redirectUrlEn = (origin: string, protocol: string, hostname: string) =>
+    widgetRedirectUrl(compra, { origin, protocol, hostname });
+
+  it("omite redirectUrl en localhost y en direcciones loopback", () => {
+    expect(redirectUrlEn("http://localhost:5173", "http:", "localhost")).toBeUndefined();
+    expect(redirectUrlEn("https://localhost", "https:", "localhost")).toBeUndefined();
+    expect(redirectUrlEn("https://portal.localhost", "https:", "portal.localhost")).toBeUndefined();
+    expect(redirectUrlEn("http://127.0.0.1:5173", "http:", "127.0.0.1")).toBeUndefined();
+    expect(redirectUrlEn("http://127.8.9.10", "http:", "127.8.9.10")).toBeUndefined();
+    expect(redirectUrlEn("https://127.0.0.1", "https:", "127.0.0.1")).toBeUndefined();
+    expect(redirectUrlEn("http://[::1]:5173", "http:", "[::1]")).toBeUndefined();
+    expect(redirectUrlEn("https://[::1]", "https:", "[::1]")).toBeUndefined();
+  });
+
+  it("incluye redirectUrl en las opciones solo cuando Wompi puede redirigir", () => {
+    const publica = "https://portal.example.com/compra/resultado/55";
+    expect(widgetCheckoutOptions(inicio, publica)).toEqual({
+      currency: "COP",
+      amountInCents: 4_000_000,
+      reference: "REF-55",
+      publicKey: "pub_test_prueba",
+      signature: { integrity: "firma-integridad-de-prueba" },
+      redirectUrl: publica,
+    });
+    expect("redirectUrl" in widgetCheckoutOptions(inicio, undefined)).toBe(false);
+  });
+
+  it("mantiene redirectUrl en un despliegue HTTPS público", () => {
+    expect(redirectUrlEn("https://portal.example.com", "https:", "portal.example.com")).toBe(
+      "https://portal.example.com/compra/resultado/55",
+    );
+  });
+
+  it("omite redirectUrl en un origen público sin HTTPS", () => {
+    expect(redirectUrlEn("http://192.168.1.10:5173", "http:", "192.168.1.10")).toBeUndefined();
+    expect(redirectUrlEn("http://portal.example.com", "http:", "portal.example.com")).toBeUndefined();
+  });
+
+  it("solo navega desde el callback cuando Wompi no redirige", () => {
+    expect(widgetResultPath(compra, "https://portal.example.com/compra/resultado/55")).toBeNull();
+    expect(widgetResultPath(compra, undefined)).toBe("/compra/resultado/55");
   });
 });
