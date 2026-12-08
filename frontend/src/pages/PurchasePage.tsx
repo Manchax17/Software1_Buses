@@ -71,8 +71,17 @@ type WidgetCheckoutOptions = {
   redirectUrl: string;
 };
 
+type WidgetCheckoutResult = {
+  transaction: { id: string; status: string };
+};
+
+type WidgetCheckoutCallback = (result: WidgetCheckoutResult) => void;
+
 type WidgetCheckoutInstance = {
-  open: () => void;
+  // El SDK oficial exige un callback y lo invoca al terminar la transacción
+  // dentro del widget con { transaction }. Sin él, open() lanza una cadena y
+  // el modal nunca se muestra.
+  open: (callback: WidgetCheckoutCallback) => void;
 };
 
 type WidgetCheckoutConstructor = new (
@@ -145,7 +154,43 @@ function openWompiWidget(inicio: WompiInicio): void {
     publicKey: inicio.llave_publica,
     signature: { integrity: inicio.firma_integridad },
     redirectUrl: `${window.location.origin}/compra/resultado/${inicio.id_compra}`,
-  }).open();
+  }).open(handleWidgetResult);
+}
+
+// El resultado del widget es informativo: la autoridad financiera es el
+// backend (webhook firmado y consulta con llave privada). El callback no
+// confirma la compra, no emite tiquetes ni escribe estado local.
+function handleWidgetResult(_result: WidgetCheckoutResult): void {}
+
+const WIDGET_FAILURE_FALLBACK = "No se pudo abrir la pasarela de pagos de Wompi.";
+
+// El SDK lanza cadenas («Wompi Widget Error: …»), no Error, y el texto puede
+// arrastrar claves o firmas. Se normaliza y se redacta el token completo antes
+// de mostrarlo, incluidos guiones y guiones bajos internos.
+const SENSITIVE_WIDGET_TEXT: Array<[RegExp, string]> = [
+  [/\bpub_(?:test|prod)_[A-Za-z0-9_-]+/g, "[redactado]"],
+  [/\bprv_(?:test|prod)_[A-Za-z0-9_-]+/g, "[redactado]"],
+  [/\b(?:test|prod)_(?:integrity|events)_[A-Za-z0-9_-]+/g, "[redactado]"],
+  [/\b[0-9a-f]{32,}\b/gi, "[redactado]"],
+];
+
+function describeWidgetFailure(failure: unknown): string {
+  const raw =
+    failure instanceof Error
+      ? failure.message
+      : typeof failure === "string"
+        ? failure
+        : "";
+  const detail = raw
+    .replace(/^Wompi Widget Error:?\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!detail) return WIDGET_FAILURE_FALLBACK;
+  const safe = SENSITIVE_WIDGET_TEXT.reduce(
+    (text, [pattern, replacement]) => text.replace(pattern, replacement),
+    detail,
+  ).slice(0, 160);
+  return `${WIDGET_FAILURE_FALLBACK} Detalle del SDK: ${safe}`;
 }
 
 function WompiSandboxPanel({ idCompra }: { idCompra: number }) {
@@ -352,11 +397,7 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
       try {
         openWompiWidget(inicio);
       } catch (failure) {
-        setWompiError(
-          failure instanceof Error
-            ? failure.message
-            : "No se pudo abrir la pasarela de pagos de Wompi.",
-        );
+        setWompiError(describeWidgetFailure(failure));
       }
     },
     onError: (failure) => {

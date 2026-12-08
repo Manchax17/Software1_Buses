@@ -104,9 +104,12 @@ type WidgetOptions = {
   redirectUrl: string;
 };
 
+type WidgetResult = { transaction: { id: string; status: string } };
+
 let estadoResponses: WompiEstado[] = [];
 let created: WidgetOptions[] = [];
 let checkoutOpen = vi.fn();
+let widgetCallback: ((result: WidgetResult) => void) | null = null;
 let widgetConstructor = vi.fn();
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -127,12 +130,25 @@ function widgetScripts() {
   return Array.from(document.querySelectorAll<HTMLScriptElement>("script[data-wompi-widget]"));
 }
 
-function installWidget() {
+// El SDK real exige un callback en open(): si falta, widgetCallbackSet(undefined)
+// lanza una cadena («Wompi Widget Error: …»), no un Error. El doble reproduce
+// ese contrato para que una regresión vuelva a fallar aquí.
+function installWidget(failure?: unknown) {
   created = [];
+  widgetCallback = null;
   checkoutOpen = vi.fn();
   widgetConstructor = vi.fn(function (this: unknown, options: WidgetOptions) {
     created.push(options);
-    return { open: checkoutOpen };
+    return {
+      open: (callback?: (result: WidgetResult) => void) => {
+        if (failure !== undefined) throw failure;
+        if (typeof callback !== "function") {
+          throw "Wompi Widget Error:\nDebes especificar una función de respuesta";
+        }
+        widgetCallback = callback;
+        checkoutOpen(callback);
+      },
+    };
   });
   (window as unknown as { WidgetCheckout?: unknown }).WidgetCheckout = widgetConstructor;
 }
@@ -190,6 +206,7 @@ beforeEach(() => {
   estadoResponses = [];
   created = [];
   checkoutOpen = vi.fn();
+  widgetCallback = null;
   widgetConstructor = vi.fn();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url) => {
@@ -265,6 +282,56 @@ describe("compra con Wompi", () => {
       redirectUrl: `${window.location.origin}/compra/resultado/55`,
     });
     expect(callsTo("/api/pagos/wompi/iniciar")).toHaveLength(1);
+    expect(typeof widgetCallback).toBe("function");
+  });
+
+  it("entrega un callback a open y no confirma la compra con el resultado del widget", async () => {
+    await startCheckout();
+    fireEvent.click(screen.getByRole("button", { name: /Pagar con Wompi/i }));
+
+    const script = await waitForWidgetScript();
+    installWidget();
+    await fireScriptLoad(script);
+
+    await waitFor(() => expect(checkoutOpen).toHaveBeenCalledTimes(1));
+    expect(typeof widgetCallback).toBe("function");
+
+    const solicitudesAntes = fetchMock.mock.calls.length;
+    await act(async () => {
+      widgetCallback!({ transaction: { id: "01-123", status: "APPROVED" } });
+      widgetCallback!({ transaction: { id: "01-123", status: "DECLINED" } });
+    });
+
+    // El callback es informativo: ni emite tiquetes ni vuelve a llamar al
+    // servidor. La autoridad financiera sigue en el backend.
+    expect(fetchMock.mock.calls).toHaveLength(solicitudesAntes);
+    expect(screen.queryByText(/Tiquetes emitidos/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Ver mis tiquetes/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Pagar con Wompi/i })).toBeInTheDocument();
+  });
+
+  it("diagnostica el error real del SDK sin exponer claves ni firmas", async () => {
+    await startCheckout();
+    fireEvent.click(screen.getByRole("button", { name: /Pagar con Wompi/i }));
+
+    const script = await waitForWidgetScript();
+    installWidget(
+      "Wompi Widget Error:\nNo se pudo iniciar el pago para pub_test_LLAVE_FILTRADA " +
+        "con firma 37c8407747e595535433ef8f6a811d853cd943046624a0ec04662b17bbf33bf5 " +
+        "y test_integrity_SECRETO_FILTRADO",
+    );
+    await fireScriptLoad(script);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/No se pudo abrir la pasarela de pagos de Wompi/i);
+    expect(alert).toHaveTextContent(/No se pudo iniciar el pago para/i);
+    // Ni el token completo ni el fragmento posterior al primer guion bajo.
+    expect(alert).not.toHaveTextContent(/FILTRAD/i);
+    expect(alert).not.toHaveTextContent(/pub_test_/);
+    expect(alert).not.toHaveTextContent(/test_integrity_/);
+    expect(alert).not.toHaveTextContent(/37c8407747e595535433ef8f6a811d853cd943046624a0ec04662b17bbf33bf5/);
+    expect(alert).toHaveTextContent(/\[redactado\]/);
+    expect(screen.getByRole("button", { name: /Pagar con Wompi/i })).toBeEnabled();
   });
 
   it("envía una sola solicitud de inicio ante un doble clic", async () => {

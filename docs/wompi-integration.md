@@ -50,6 +50,41 @@ Una transacción anulada (`VOIDED`) se guarda como `ANULADO`; si llegaba despué
 
 No existe ningún endpoint para marcar un reembolso externo como confirmado. La conciliación manual acepta únicamente un identificador externo: el estado, el importe y la referencia provienen del proveedor y de la compra registrada.
 
+## Widget en el navegador (frontend)
+
+El frontend carga `https://checkout.wompi.co/widget.js` una sola vez y abre el widget con un callback. Contrato implementado, contrastado con la documentación oficial y con el script publicado por Wompi (revisado el 2026-12-07):
+
+| Elemento | Contrato |
+|---|---|
+| `new WidgetCheckout(options)` | `currency`, `amountInCents`, `reference`, `publicKey` y `signature: { integrity }` obligatorios; `redirectUrl` opcional. |
+| `instance.open(callback)` | El callback es obligatorio y recibe `{ transaction: { id, status } }` cuando la transacción termina dentro del widget. |
+| Origen de los datos | Todo llega del backend en `POST /api/pagos/wompi/iniciar`; el navegador no calcula importes ni firmas. |
+
+Parámetros revisados: `currency` y `amountInCents` salen del intento persistido; `reference` se confirmó antes de responder; `publicKey` es la llave pública de Sandbox; `signature.integrity` se calcula en el backend; `redirectUrl` apunta a `/compra/resultado/<id_compra>`. No se envía `expirationTime`: es opcional y, al usarlo, la firma de integridad debe incluir la fecha de expiración, lo que exige cambiar ambos lados a la vez.
+
+### Causa del error «No se pudo abrir la pasarela de pagos de Wompi»
+
+`open()` se invocaba sin argumentos. El SDK ejecuta `openModal(true, callback)`, cuya primera mutación es `widgetCallbackSet(undefined)`; esa mutación llama a `logUserError("Debes especificar una función de respuesta")`, y `logUserError` **lanza una cadena** (`"Wompi Widget Error:\n…"`), no un `Error`. Como la validación ocurre antes de mostrar el modal, la pasarela nunca llegaba a abrirse. Además, el `catch` del componente solo reconocía `instanceof Error`, así que el diagnóstico real se descartaba y se mostraba el mensaje genérico.
+
+### Corrección aplicada
+
+- `WidgetCheckoutInstance.open` declara el callback obligatorio y el componente le pasa `handleWidgetResult`.
+- `handleWidgetResult` es un no-op deliberado: el resultado del widget es informativo. Ninguna ruta del navegador confirma la compra ni emite tiquetes; la autoridad sigue en el backend (webhook firmado y consulta con llave privada).
+- `describeWidgetFailure` normaliza `Error` y cadenas, quita el prefijo del SDK, colapsa espacios, limita el texto y redacta el token completo de claves (`pub_`/`prv_`), secretos (`*_integrity_`/`*_events_`) —incluidos guiones y guiones bajos internos— y hashes de 32 o más caracteres hexadecimales.
+- Los dobles de prueba reproducen el contrato real: lanzan la misma cadena si `open()` no recibe función y entregan `{ transaction }` al callback.
+
+### Repetir la prueba local del widget
+
+1. `docker compose up -d postgres` y, en `backend/`, `uvicorn main:app --app-dir src --reload --port 8003`.
+2. En la raíz, `WOMPI_ENABLED=true` con las cuatro variables Sandbox ya documentadas; no las copies a Git ni las imprimas.
+3. En `frontend/`, creá `frontend/.env.local` con `VITE_WOMPI_ENABLED=true` y ejecutá `npm run dev` (portal en <http://localhost:5173>).
+4. Elegí un viaje, seleccioná una silla, completá un pasajero y reservá; después pulsá **Pagar con Wompi (sandbox)**.
+5. La prueba pasa si se abre el modal de Wompi con el importe y la referencia del intento. Si algo falla, el panel muestra «No se pudo abrir la pasarela de pagos de Wompi» seguido de un «Detalle del SDK» ya redactado.
+6. Completá el pago con una tarjeta de prueba de Sandbox y volvé por la redirección a `/compra/resultado/<id_compra>`: la página consulta al backend y solo muestra tiquetes cuando el servidor los emitió.
+7. Repetí con un pago rechazado y con el webhook perdido (conciliación manual por ID). Los pasos 5 a 7 no se acreditan con dobles: exigen Sandbox real.
+
+Verificación automática del frontend: `npm test`, `npm run typecheck` y `npm run build` en `frontend/`.
+
 ## Variables de entorno
 
 ```dotenv
