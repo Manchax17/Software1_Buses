@@ -7,6 +7,10 @@ revierta ni cambie las opciones de la transacción desde el comando. En dry-run
 solo se permiten consultas y no se debe solicitar la contraseña. Verifique la
 propiedad de los datos antes de mutarlos y ejecute sin tráfico ni migraciones
 concurrentes; los locks no sustituyen esas comprobaciones.
+
+La modalidad ``demo-desplegada`` exige además ``SEED_DB_MODE=demo-desplegada`` y
+``SEED_DEPLOYED_DEMO_AUTORIZADA=true``; ninguna autorización de un modo habilita
+otro, y con Wompi habilitado solo se admite Sandbox.
 """
 
 from __future__ import annotations
@@ -35,6 +39,8 @@ class SeedError(RuntimeError):
 _Args = TypeVar("_Args")
 _ENVIRONMENTS = {"local", "dev", "development", "test", "testing", "prod", "production"}
 _DEMO_DATABASE = "transporte_demo"
+_DEPLOYED_DEMO_MODE = "demo-desplegada"
+_DEPLOYED_DEMO_AUTH = "SEED_DEPLOYED_DEMO_AUTORIZADA"
 _TABLES = frozenset({
     "bus", "cancelacion", "ciudad", "compra", "conductor", "datos_pse", "datos_tarjeta",
     "pago", "pasajero", "reserva_silla", "ruta", "silla_bus", "tiquete",
@@ -44,6 +50,14 @@ _TABLES = frozenset({
 _LOCK_KEY = int.from_bytes(b"BUS-SEED", "big")
 _BAD_URL = "Se requiere una URL PostgreSQL asyncpg de un solo host sin parámetros."
 _DB_UNAVAILABLE = "No se pudo verificar la conexión a PostgreSQL."
+_DEMO_ONLY = "transporte_demo es exclusiva y obligatoria para el modo académico."
+_DEPLOYED_AUTH_MISSING = (
+    "La modalidad desplegada requiere SEED_DEPLOYED_DEMO_AUTORIZADA=true."
+)
+_DEPLOYED_WOMPI = (
+    "La modalidad desplegada exige WOMPI_ENVIRONMENT=sandbox cuando WOMPI_ENABLED=true."
+)
+_DEPLOYED_MIXED = "El modo académico y el modo desplegado no pueden combinarse."
 _PASSWORD_BOUNDS = "La contraseña requiere al menos 16 caracteres y como máximo 72 bytes UTF-8."
 
 
@@ -62,7 +76,13 @@ def _single_host(host: str | None) -> bool:
     )
 
 
-def _validated_url(confirmar_base: str, *, academic: bool) -> URL:
+def _expected_mode(*, academic: bool, deployed_demo: bool) -> str:
+    if deployed_demo:
+        return _DEPLOYED_DEMO_MODE
+    return "academica" if academic else "operativa"
+
+
+def _validated_url(confirmar_base: str, *, academic: bool, deployed_demo: bool = False) -> URL:
     from sqlalchemy.engine import make_url
 
     try:
@@ -75,6 +95,19 @@ def _validated_url(confirmar_base: str, *, academic: bool) -> URL:
         raise SeedError("El entorno no está permitido para semillas.")
     if settings.scheduler_enabled is not False:
         raise SeedError("Se requiere SCHEDULER_ENABLED=false.")
+
+    # Se comprueba antes de leer el destino: una autorización ausente no debe
+    # quedar enmascarada por otro rechazo, y ninguna autorización es reutilizable
+    # por otro modo.
+    if deployed_demo:
+        if academic:
+            raise SeedError(_DEPLOYED_MIXED)
+        if os.environ.get(_DEPLOYED_DEMO_AUTH, "").strip().lower() != "true":
+            raise SeedError(_DEPLOYED_AUTH_MISSING)
+        if getattr(settings, "wompi_enabled", False) and (
+            str(getattr(settings, "wompi_environment", "")).strip().lower() != "sandbox"
+        ):
+            raise SeedError(_DEPLOYED_WOMPI)
 
     try:
         raw_url = settings.async_database_url
@@ -93,7 +126,7 @@ def _validated_url(confirmar_base: str, *, academic: bool) -> URL:
         raise SeedError(_BAD_URL)
 
     if (
-        os.environ.get("SEED_DB_MODE") != ("academica" if academic else "operativa")
+        os.environ.get("SEED_DB_MODE") != _expected_mode(academic=academic, deployed_demo=deployed_demo)
         or os.environ.get("SEED_DB_HOST") != url.host
         or os.environ.get("SEED_DB_NAME") != url.database
         or confirmar_base != url.database
@@ -101,8 +134,10 @@ def _validated_url(confirmar_base: str, *, academic: bool) -> URL:
         raise SeedError(
             "El destino no coincide con SEED_DB_MODE, SEED_DB_HOST, SEED_DB_NAME y --confirmar-base."
         )
-    if academic != (url.database == _DEMO_DATABASE):
-        raise SeedError("transporte_demo es exclusiva y obligatoria para el modo académico.")
+    if academic and url.database != _DEMO_DATABASE:
+        raise SeedError(_DEMO_ONLY)
+    if not academic and url.database == _DEMO_DATABASE:
+        raise SeedError(_DEMO_ONLY)
     return url
 
 
@@ -177,9 +212,10 @@ async def seed_context(
     academic: bool,
     dry_run: bool,
     tables: tuple[str, ...],
+    deployed_demo: bool = False,
 ) -> AsyncIterator[AsyncSession]:
     """Abra una transacción verificada; en escritura indique todas sus tablas de fixtures."""
-    url = _validated_url(confirmar_base, academic=academic)
+    url = _validated_url(confirmar_base, academic=academic, deployed_demo=deployed_demo)
     if (not tables and not dry_run) or any(name not in _TABLES for name in tables):
         raise SeedError("La lista de tablas de semilla no es válida.")
     heads = _migration_heads()
