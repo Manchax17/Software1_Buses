@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import { api } from "../lib/api";
+import { widgetCheckoutOptions, widgetRedirectUrl, widgetResultPath } from "../pages/PurchasePage";
 import { AuthProvider } from "../lib/auth";
-import type { Usuario, WompiEstado } from "../lib/types";
+import type { Usuario, WompiEstado, WompiInicio } from "../lib/types";
 
 const WIDGET_SRC = "https://checkout.wompi.co/widget.js";
 const SESSION_TOKEN = "sesion-de-prueba";
@@ -60,7 +61,7 @@ const compra = {
   ],
 };
 
-const inicio = {
+const inicio: WompiInicio = {
   id_compra: 55,
   referencia: "REF-55",
   monto_centavos: 4_000_000,
@@ -101,12 +102,15 @@ type WidgetOptions = {
   reference: string;
   publicKey: string;
   signature: { integrity: string };
-  redirectUrl: string;
+  redirectUrl?: string;
 };
+
+type WidgetResult = { transaction: { id: string; status: string } };
 
 let estadoResponses: WompiEstado[] = [];
 let created: WidgetOptions[] = [];
 let checkoutOpen = vi.fn();
+let widgetCallback: ((result: WidgetResult) => void) | null = null;
 let widgetConstructor = vi.fn();
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -127,12 +131,25 @@ function widgetScripts() {
   return Array.from(document.querySelectorAll<HTMLScriptElement>("script[data-wompi-widget]"));
 }
 
-function installWidget() {
+// El SDK real exige un callback en open(): si falta, widgetCallbackSet(undefined)
+// lanza una cadena («Wompi Widget Error: …»), no un Error. El doble reproduce
+// ese contrato para que una regresión vuelva a fallar aquí.
+function installWidget(failure?: unknown) {
   created = [];
+  widgetCallback = null;
   checkoutOpen = vi.fn();
   widgetConstructor = vi.fn(function (this: unknown, options: WidgetOptions) {
     created.push(options);
-    return { open: checkoutOpen };
+    return {
+      open: (callback?: (result: WidgetResult) => void) => {
+        if (failure !== undefined) throw failure;
+        if (typeof callback !== "function") {
+          throw "Wompi Widget Error:\nDebes especificar una función de respuesta";
+        }
+        widgetCallback = callback;
+        checkoutOpen(callback);
+      },
+    };
   });
   (window as unknown as { WidgetCheckout?: unknown }).WidgetCheckout = widgetConstructor;
 }
@@ -190,6 +207,7 @@ beforeEach(() => {
   estadoResponses = [];
   created = [];
   checkoutOpen = vi.fn();
+  widgetCallback = null;
   widgetConstructor = vi.fn();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url) => {
@@ -262,9 +280,64 @@ describe("compra con Wompi", () => {
       reference: "REF-55",
       publicKey: "pub_test_prueba",
       signature: { integrity: "firma-integridad-de-prueba" },
-      redirectUrl: `${window.location.origin}/compra/resultado/55`,
     });
+    // En localhost la URL de redirección provoca un 403 de CloudFront, así que
+    // la clave debe omitirse por completo, no enviarse vacía ni undefined.
+    expect("redirectUrl" in created[0]).toBe(false);
     expect(callsTo("/api/pagos/wompi/iniciar")).toHaveLength(1);
+    expect(typeof widgetCallback).toBe("function");
+  });
+
+  it("navega a la página de resultados desde el callback sin confirmar la compra", async () => {
+    await startCheckout();
+    fireEvent.click(screen.getByRole("button", { name: /Pagar con Wompi/i }));
+
+    const script = await waitForWidgetScript();
+    installWidget();
+    await fireScriptLoad(script);
+
+    await waitFor(() => expect(checkoutOpen).toHaveBeenCalledTimes(1));
+    expect(typeof widgetCallback).toBe("function");
+
+    const mutaciones = () =>
+      fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET");
+    const mutacionesAntes = mutaciones().length;
+
+    await act(async () => {
+      widgetCallback!({ transaction: { id: "01-123", status: "APPROVED" } });
+    });
+
+    // Sin redirectUrl, el callback solo navega: la página de resultados vuelve
+    // a consultar al backend, que sigue siendo la autoridad financiera.
+    expect(await screen.findByText(estadoPendiente.mensaje)).toBeInTheDocument();
+    expect(callsTo("/api/pagos/wompi/estado/55")).toHaveLength(1);
+    expect(mutaciones()).toHaveLength(mutacionesAntes);
+    expect(screen.queryByText(/Tiquetes emitidos/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Ver mis tiquetes/i })).toBeNull();
+  });
+
+  it("diagnostica el error real del SDK sin exponer claves ni firmas", async () => {
+    await startCheckout();
+    fireEvent.click(screen.getByRole("button", { name: /Pagar con Wompi/i }));
+
+    const script = await waitForWidgetScript();
+    installWidget(
+      "Wompi Widget Error:\nNo se pudo iniciar el pago para pub_test_LLAVE_FILTRADA " +
+        "con firma 37c8407747e595535433ef8f6a811d853cd943046624a0ec04662b17bbf33bf5 " +
+        "y test_integrity_SECRETO_FILTRADO",
+    );
+    await fireScriptLoad(script);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/No se pudo abrir la pasarela de pagos de Wompi/i);
+    expect(alert).toHaveTextContent(/No se pudo iniciar el pago para/i);
+    // Ni el token completo ni el fragmento posterior al primer guion bajo.
+    expect(alert).not.toHaveTextContent(/FILTRAD/i);
+    expect(alert).not.toHaveTextContent(/pub_test_/);
+    expect(alert).not.toHaveTextContent(/test_integrity_/);
+    expect(alert).not.toHaveTextContent(/37c8407747e595535433ef8f6a811d853cd943046624a0ec04662b17bbf33bf5/);
+    expect(alert).toHaveTextContent(/\[redactado\]/);
+    expect(screen.getByRole("button", { name: /Pagar con Wompi/i })).toBeEnabled();
   });
 
   it("envía una sola solicitud de inicio ante un doble clic", async () => {
@@ -435,5 +508,51 @@ describe("retorno desde la pasarela", () => {
       });
     }
     expect(estadoSpy.mock.calls).toHaveLength(consultas);
+  });
+});
+
+describe("redirectUrl del widget según el origen", () => {
+  const compra = { id_compra: 55 };
+  const redirectUrlEn = (origin: string, protocol: string, hostname: string) =>
+    widgetRedirectUrl(compra, { origin, protocol, hostname });
+
+  it("omite redirectUrl en localhost y en direcciones loopback", () => {
+    expect(redirectUrlEn("http://localhost:5173", "http:", "localhost")).toBeUndefined();
+    expect(redirectUrlEn("https://localhost", "https:", "localhost")).toBeUndefined();
+    expect(redirectUrlEn("https://portal.localhost", "https:", "portal.localhost")).toBeUndefined();
+    expect(redirectUrlEn("http://127.0.0.1:5173", "http:", "127.0.0.1")).toBeUndefined();
+    expect(redirectUrlEn("http://127.8.9.10", "http:", "127.8.9.10")).toBeUndefined();
+    expect(redirectUrlEn("https://127.0.0.1", "https:", "127.0.0.1")).toBeUndefined();
+    expect(redirectUrlEn("http://[::1]:5173", "http:", "[::1]")).toBeUndefined();
+    expect(redirectUrlEn("https://[::1]", "https:", "[::1]")).toBeUndefined();
+  });
+
+  it("incluye redirectUrl en las opciones solo cuando Wompi puede redirigir", () => {
+    const publica = "https://portal.example.com/compra/resultado/55";
+    expect(widgetCheckoutOptions(inicio, publica)).toEqual({
+      currency: "COP",
+      amountInCents: 4_000_000,
+      reference: "REF-55",
+      publicKey: "pub_test_prueba",
+      signature: { integrity: "firma-integridad-de-prueba" },
+      redirectUrl: publica,
+    });
+    expect("redirectUrl" in widgetCheckoutOptions(inicio, undefined)).toBe(false);
+  });
+
+  it("mantiene redirectUrl en un despliegue HTTPS público", () => {
+    expect(redirectUrlEn("https://portal.example.com", "https:", "portal.example.com")).toBe(
+      "https://portal.example.com/compra/resultado/55",
+    );
+  });
+
+  it("omite redirectUrl en un origen público sin HTTPS", () => {
+    expect(redirectUrlEn("http://192.168.1.10:5173", "http:", "192.168.1.10")).toBeUndefined();
+    expect(redirectUrlEn("http://portal.example.com", "http:", "portal.example.com")).toBeUndefined();
+  });
+
+  it("solo navega desde el callback cuando Wompi no redirige", () => {
+    expect(widgetResultPath(compra, "https://portal.example.com/compra/resultado/55")).toBeNull();
+    expect(widgetResultPath(compra, undefined)).toBe("/compra/resultado/55");
   });
 });

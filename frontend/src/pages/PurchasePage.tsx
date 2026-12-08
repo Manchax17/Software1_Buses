@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 
 import { ErrorState, LoadingState } from "../components/Feedback";
@@ -68,11 +68,20 @@ type WidgetCheckoutOptions = {
   reference: string;
   publicKey: string;
   signature: { integrity: string };
-  redirectUrl: string;
+  redirectUrl?: string;
 };
 
+type WidgetCheckoutResult = {
+  transaction: { id: string; status: string };
+};
+
+type WidgetCheckoutCallback = (result: WidgetCheckoutResult) => void;
+
 type WidgetCheckoutInstance = {
-  open: () => void;
+  // El SDK oficial exige un callback y lo invoca al terminar la transacción
+  // dentro del widget con { transaction }. Sin él, open() lanza una cadena y
+  // el modal nunca se muestra.
+  open: (callback: WidgetCheckoutCallback) => void;
 };
 
 type WidgetCheckoutConstructor = new (
@@ -83,6 +92,41 @@ declare global {
   interface Window {
     WidgetCheckout?: WidgetCheckoutConstructor;
   }
+}
+
+type WidgetLocation = { origin: string; protocol: string; hostname: string };
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
+
+// CloudFront responde 403 cuando el redirect-url apunta a localhost, y un
+// origen sin HTTPS tampoco sirve como retorno público. En ambos casos la clave
+// se omite por completo; en un despliegue HTTPS público se conserva.
+export function widgetRedirectUrl(
+  inicio: Pick<WompiInicio, "id_compra">,
+  location: WidgetLocation,
+): string | undefined {
+  if (location.protocol !== "https:" || isLoopbackHost(location.hostname)) {
+    return undefined;
+  }
+  return `${location.origin}/compra/resultado/${inicio.id_compra}`;
+}
+
+// Con redirectUrl la navegación la hace Wompi. Sin él (desarrollo local) el
+// callback mueve al usuario a la página de resultados, que vuelve a consultar
+// al backend; el resultado del widget nunca se interpreta aquí.
+export function widgetResultPath(
+  inicio: Pick<WompiInicio, "id_compra">,
+  redirectUrl: string | undefined,
+): string | null {
+  return redirectUrl ? null : `/compra/resultado/${inicio.id_compra}`;
 }
 
 // El script oficial se carga una sola vez: la promesa queda asociada al nodo
@@ -135,17 +179,59 @@ function loadWompiWidgetScript(): Promise<void> {
   return loading;
 }
 
-function openWompiWidget(inicio: WompiInicio): void {
-  const Widget = window.WidgetCheckout;
-  if (!Widget) throw new Error("La pasarela de pagos de Wompi no está disponible.");
-  new Widget({
+export function widgetCheckoutOptions(
+  inicio: WompiInicio,
+  redirectUrl: string | undefined,
+): WidgetCheckoutOptions {
+  return {
     currency: inicio.moneda,
     amountInCents: inicio.monto_centavos,
     reference: inicio.referencia,
     publicKey: inicio.llave_publica,
     signature: { integrity: inicio.firma_integridad },
-    redirectUrl: `${window.location.origin}/compra/resultado/${inicio.id_compra}`,
-  }).open();
+    ...(redirectUrl ? { redirectUrl } : {}),
+  };
+}
+
+function openWompiWidget(
+  inicio: WompiInicio,
+  redirectUrl: string | undefined,
+  onFinished: () => void,
+): void {
+  const Widget = window.WidgetCheckout;
+  if (!Widget) throw new Error("La pasarela de pagos de Wompi no está disponible.");
+  new Widget(widgetCheckoutOptions(inicio, redirectUrl)).open(onFinished);
+}
+
+const WIDGET_FAILURE_FALLBACK = "No se pudo abrir la pasarela de pagos de Wompi.";
+
+// El SDK lanza cadenas («Wompi Widget Error: …»), no Error, y el texto puede
+// arrastrar claves o firmas. Se normaliza y se redacta el token completo antes
+// de mostrarlo, incluidos guiones y guiones bajos internos.
+const SENSITIVE_WIDGET_TEXT: Array<[RegExp, string]> = [
+  [/\bpub_(?:test|prod)_[A-Za-z0-9_-]+/g, "[redactado]"],
+  [/\bprv_(?:test|prod)_[A-Za-z0-9_-]+/g, "[redactado]"],
+  [/\b(?:test|prod)_(?:integrity|events)_[A-Za-z0-9_-]+/g, "[redactado]"],
+  [/\b[0-9a-f]{32,}\b/gi, "[redactado]"],
+];
+
+function describeWidgetFailure(failure: unknown): string {
+  const raw =
+    failure instanceof Error
+      ? failure.message
+      : typeof failure === "string"
+        ? failure
+        : "";
+  const detail = raw
+    .replace(/^Wompi Widget Error:?\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!detail) return WIDGET_FAILURE_FALLBACK;
+  const safe = SENSITIVE_WIDGET_TEXT.reduce(
+    (text, [pattern, replacement]) => text.replace(pattern, replacement),
+    detail,
+  ).slice(0, 160);
+  return `${WIDGET_FAILURE_FALLBACK} Detalle del SDK: ${safe}`;
 }
 
 function WompiSandboxPanel({ idCompra }: { idCompra: number }) {
@@ -219,6 +305,7 @@ export function PurchasePage() {
 
 function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasParam: string }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const viajeKey = ["viaje", viajeId] as const;
 
   const [selectedIds, setSelectedIds] = useState(() => parseSeatIds(sillasParam));
@@ -349,14 +436,17 @@ function PurchaseCheckout({ viajeId, sillasParam }: { viajeId: number; sillasPar
     onSuccess: (inicio) => {
       if (!inicio || !wompiAlive.current) return;
       setWompiError(null);
+      const redirectUrl = widgetRedirectUrl(inicio, window.location);
       try {
-        openWompiWidget(inicio);
+        openWompiWidget(inicio, redirectUrl, () => {
+          // El callback ignora el resultado del widget: solo navega cuando
+          // Wompi no puede redirigir. La autoridad financiera es el backend
+          // (webhook firmado y consulta con llave privada).
+          const target = widgetResultPath(inicio, redirectUrl);
+          if (target && wompiAlive.current) navigate(target);
+        });
       } catch (failure) {
-        setWompiError(
-          failure instanceof Error
-            ? failure.message
-            : "No se pudo abrir la pasarela de pagos de Wompi.",
-        );
+        setWompiError(describeWidgetFailure(failure));
       }
     },
     onError: (failure) => {
