@@ -111,13 +111,17 @@ async def get_compra_activa(
     )
 
 
-async def get_intento_wompi(session: AsyncSession, compra_id: int) -> WompiIntento | None:
-    """Intento Wompi de la compra; el índice parcial admite uno vivo por compra."""
-    return await session.scalar(
+async def get_intentos_wompi(session: AsyncSession, compra_id: int) -> list[WompiIntento]:
+    """Todos los intentos Wompi de la compra.
+
+    Se evalúan todos y no sólo el más reciente: un intento antiguo todavía
+    cobrable no puede quedar oculto por otro posterior (S7 Casos C, D y G).
+    """
+    return list(await session.scalars(
         select(WompiIntento).where(WompiIntento.id_compra == compra_id)
-        .order_by(WompiIntento.id_intento.desc()).limit(1)
+        .order_by(WompiIntento.id_intento)
         .execution_options(populate_existing=True)
-    )
+    ))
 
 
 async def compra_tiene_tiquete_vendido(session: AsyncSession, compra_id: int) -> bool:

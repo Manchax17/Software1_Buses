@@ -164,25 +164,22 @@ async def obtener_compra(session: AsyncSession, compra_id: int, user: Usuario) -
 
 async def _actividad_financiera(
     session: AsyncSession, compra_id: int
-) -> tuple[Pago | None, WompiIntento | None]:
+) -> tuple[Pago | None, list[WompiIntento]]:
     """Estado almacenado de la compra; nunca se consulta la pasarela aquí (F1)."""
     return (
         await get_pago_por_compra(session, compra_id),
-        await repository.get_intento_wompi(session, compra_id),
+        await repository.get_intentos_wompi(session, compra_id),
     )
 
 
-def _estado_financiero(pago: Pago | None, intento: WompiIntento | None) -> str | None:
+def _estado_financiero(pago: Pago | None, intentos: list[WompiIntento]) -> str | None:
     """Resumen financiero del C1 a partir de la actividad ya persistida."""
-    if pago is not None and pago.estado == EstadoPago.APROBADO:
+    estados = {intento.estado_financiero for intento in intentos}
+    if (pago is not None and pago.estado == EstadoPago.APROBADO) or "APROBADO" in estados:
         return "APROBADO"
-    if intento is not None and intento.estado_financiero == "APROBADO":
-        return "APROBADO"
-    if intento is not None and intento.estado_financiero == "CONCILIACION_MANUAL":
+    if "CONCILIACION_MANUAL" in estados:
         return "CONCILIACION_MANUAL"
-    if (pago is not None and pago.estado == EstadoPago.PENDIENTE) or (
-        intento is not None and intento.estado_financiero == "PENDIENTE"
-    ):
+    if (pago is not None and pago.estado == EstadoPago.PENDIENTE) or "PENDIENTE" in estados:
         return "PENDIENTE"
     if pago is not None and pago.estado == EstadoPago.RECHAZADO:
         return "RECHAZADO"
@@ -202,8 +199,8 @@ async def _evaluar_abandono(
     primera regla que aplica decide y la negativa es siempre segura: no se abre
     ninguna petición HTTP externa con bloqueos de PostgreSQL tomados.
     """
-    pago, intento = await _actividad_financiera(session, compra.id_compra)
-    estado_financiero = _estado_financiero(pago, intento)
+    pago, intentos = await _actividad_financiera(session, compra.id_compra)
+    estado_financiero = _estado_financiero(pago, intentos)
     if compra.estado == EstadoCompra.ABANDONADA:
         return False, "La compra ya había sido abandonada", estado_financiero
     if compra.estado in (EstadoCompra.EXPIRADA, EstadoCompra.RECHAZADA):
@@ -221,9 +218,8 @@ async def _evaluar_abandono(
         return False, pagada, estado_financiero
     if pago is not None and pago.estado == EstadoPago.APROBADO:
         return False, "La compra ya fue pagada. Usa la cancelación de tiquetes", estado_financiero
-    if intento is not None and (
-        intento.abierto or intento.estado_financiero in ESTADOS_INTENTO_VIVO
-    ):
+    if any(intento.abierto or intento.estado_financiero in ESTADOS_INTENTO_VIVO
+           for intento in intentos):
         return False, (
             "La referencia de pago externa todavía puede cobrarse: las sillas se "
             "conservan hasta la expiración de la reserva"
@@ -328,6 +324,17 @@ async def abandonar_compra(session: AsyncSession, compra_id: int, user: Usuario)
                 sillas_liberadas=[],
                 fecha_hora_abandono=compra.fecha_hora_abandono,
                 mensaje="La compra ya estaba abandonada y sus sillas siguen disponibles",
+            )
+        if compra.estado in (EstadoCompra.EXPIRADA, EstadoCompra.RECHAZADA):
+            # S7 Caso B: la compra ya es terminal y sus sillas ya están libres. Se
+            # responde 200 sin escribir, conservando el historial financiero.
+            return AbandonoOut(
+                id_compra=compra.id_compra,
+                estado=compra.estado,
+                abandonada=False,
+                sillas_liberadas=[],
+                fecha_hora_abandono=compra.fecha_hora_abandono,
+                mensaje="La compra ya no está activa y sus sillas ya están disponibles",
             )
         ahora = datetime.now(UTC)
         puede_abandonar, motivo, _ = await _evaluar_abandono(session, compra, reservas, ahora)

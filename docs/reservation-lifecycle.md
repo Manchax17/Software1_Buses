@@ -171,6 +171,10 @@ Errores: `404` si la compra no existe o pertenece a otro usuario (mismo criterio
 `GET /api/compras/{id}`, sin revelar existencia); `409` con
 `code = "abandono_no_seguro"` cuando hay actividad financiera que impide liberar.
 
+Una compra ya terminal (`ABANDONADA`, `EXPIRADA` o `RECHAZADA`) responde `200` sin
+escribir: no queda ninguna silla retenida y se conserva el historial financiero, que es
+lo que el Caso B exige cuando se comprueba que no hay otro pago aprobado o pendiente.
+
 Idempotencia: repetir la solicitud devuelve `200` con `abandonada: true` y
 `sillas_liberadas: []`, sin nuevas escrituras.
 
@@ -252,7 +256,7 @@ Evaluación por caso:
 |---|---|
 | A. Sin intento de pago externo | Abandono inmediato; reservas `ACTIVA → LIBERADA`. |
 | B. Pago simulado rechazado | El rechazo ya liberó las reservas y marcó la compra `RECHAZADA`; el abandono responde `200` idempotente sin efectos. |
-| C. Intento Wompi creado | Cerrar el widget no cancela la referencia. Con un intento `abierto` (o en `PENDIENTE`, `APROBADO`, `CONCILIACION_MANUAL`) se **niega** la liberación temprana y las sillas se conservan hasta la expiración, con explicación al usuario. |
+| C. Intento Wompi creado | Cerrar el widget no cancela la referencia. Se evalúan **todos** los intentos de la compra, no sólo el más reciente: un intento antiguo todavía cobrable nunca queda oculto por otro posterior. Con cualquiera `abierto` (o en `PENDIENTE`, `APROBADO`, `CONCILIACION_MANUAL`) se **niega** la liberación temprana y las sillas se conservan hasta la expiración, con explicación al usuario. |
 | D. Pago externo pendiente o incierto | Igual que C. La verdad viene del estado almacenado que mantienen el webhook y la conciliación, nunca del frontend. |
 | E. Pago aprobado | `409`: el usuario debe usar la cancelación de tiquetes. |
 | F. Aprobación posterior a la expiración o al abandono | `conciliar` detecta que la compra o las reservas ya no son válidas, registra incidencia financiera y obligación de reembolso, no emite tiquetes y no marca reembolsos ejecutados. Mecanismo existente, sin cambios. |

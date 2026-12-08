@@ -77,10 +77,10 @@ Idempotencia: la segunda llamada devuelve `200`, `abandonada = true`, `sillas_li
 En este orden; la primera regla que aplica decide:
 
 1. `estado == ABANDONADA` → no permitido, «La compra ya había sido abandonada».
-2. `estado in (EXPIRADA, RECHAZADA)` → no permitido, mensaje que indica que ya no está activa y que las sillas ya están disponibles (Caso B).
+2. `estado in (EXPIRADA, RECHAZADA)` → no se marca `ABANDONADA`, pero la operación responde `200` con `abandonada = false` y sin liberar nada (Caso B): la compra ya es terminal y sus sillas ya están disponibles; la UI muestra `puede_abandonar = false` con el motivo.
 3. `estado == PAGADA` o alguna reserva `CONFIRMADA` o algún tiquete `VENDIDO` → no permitido, «La compra ya fue pagada. Usa la cancelación de tiquetes.» (Caso E).
 4. Existe `Pago` con `estado == APROBADO` → no permitido (Caso E).
-5. Existe `WompiIntento` de la compra con `abierto == True` o `estado_financiero in (PENDIENTE, APROBADO, CONCILIACION_MANUAL)` → no permitido, explicación de que la referencia externa todavía puede cobrarse y que las sillas se conservan hasta la expiración (Casos C, D, G).
+5. Existe `WompiIntento` de la compra con `abierto == True` o `estado_financiero in (PENDIENTE, APROBADO, CONCILIACION_MANUAL)` → no permitido, explicación de que la referencia externa todavía puede cobrarse y que las sillas se conservan hasta la expiración (Casos C, D, G). Se evalúan **todos** los intentos de la compra, nunca sólo el más reciente: un intento antiguo todavía cobrable no puede quedar oculto por otro posterior.
 6. Existe `Pago` con `estado == PENDIENTE` → no permitido, «Hay un pago en curso».
 7. Todas las reservas `ACTIVA` ya vencieron → no permitido; la operación se resuelve por vencimiento (F2).
 8. Cualquier otro caso → permitido (Caso A).

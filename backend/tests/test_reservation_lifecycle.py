@@ -297,9 +297,11 @@ async def test_reserva_vencida_no_bloquea_ni_impide_abandonar_por_vencimiento(es
     assert pendiente.status_code == 200, pendiente.text
     assert pendiente.json()['id_compra'] == nueva.json()['id_compra']
 
-    rechazo = await api.client.post(f"/api/compras/{compra['id_compra']}/abandonar")
-    assert rechazo.status_code == 409, rechazo.text
-    assert rechazo.json()['code'] == 'abandono_no_seguro'
+    # S7 Caso B: una compra ya terminal no libera nada; el abandono es un no-op 200.
+    terminal = await api.client.post(f"/api/compras/{compra['id_compra']}/abandonar")
+    assert terminal.status_code == 200, terminal.text
+    assert terminal.json()['estado'] == 'EXPIRADA' and terminal.json()['abandonada'] is False
+    assert terminal.json()['sillas_liberadas'] == []
     assert (await persistido(escenario.factory, compra['id_compra'])).estado == 'EXPIRADA'
 
 

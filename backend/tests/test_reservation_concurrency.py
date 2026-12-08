@@ -472,8 +472,9 @@ async def test_abandonar_concurrente_con_la_expiracion_automatica(
             freno.liberar.set()
             abandono = await pendiente
         assert expiradas == 2
-        assert abandono.status_code == 409, abandono.text
-        assert abandono.json()["code"] == "abandono_no_seguro"
+        # Compra ya terminal: el abandono no libera nada y responde 200.
+        assert abandono.status_code == 200, abandono.text
+        assert abandono.json()["estado"] == "EXPIRADA"
 
     guardado = await estado_compra(db, compra)
     # La compra termina en un solo estado terminal y ninguna reserva sigue ACTIVA.
@@ -626,8 +627,8 @@ async def test_abandonar_concurrente_con_la_confirmacion_externa(
             freno.liberar.set()
             abandono = await pendiente
 
-    assert abandono.status_code == 409, abandono.text
-    assert abandono.json()["code"] == "abandono_no_seguro"
+    assert abandono.status_code == 200, abandono.text
+    assert abandono.json()["estado"] == "EXPIRADA"
     assert resultado == "REVISION_MANUAL"
     guardado = await estado_compra(db, compra)
     assert (guardado.estado, guardado.estados) == ("EXPIRADA", ["EXPIRADA"])
@@ -741,8 +742,8 @@ async def test_webhook_duplicado_tras_el_abandono_no_duplica_incidencia_ni_reemb
     compra = body(await buy(api, fleet.buyer, viaje, fleet.seats[:1]), 201)["id_compra"]
     datos = body(await iniciar_wompi(api, fleet.buyer, compra), 201)
     await age_hold(db, compra, now)
-    rechazo = await api.post(f"/api/compras/{compra}/abandonar", headers=fleet.buyer)
-    assert body(rechazo, 409)["code"] == "abandono_no_seguro"
+    terminal = await api.post(f"/api/compras/{compra}/abandonar", headers=fleet.buyer)
+    assert body(terminal, 200)["estado"] == "EXPIRADA"
 
     aprobar(wompi, "41000-91", datos["referencia"], datos["monto_centavos"])
     cuerpo, firma = evento("41000-91", datos["referencia"], datos["monto_centavos"])
