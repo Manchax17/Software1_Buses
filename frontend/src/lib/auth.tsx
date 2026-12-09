@@ -4,10 +4,10 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -57,8 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(Boolean(getStoredToken()));
   const [verificationPending, setVerificationPending] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
-  // Una salida explícita nunca debe anunciarse como sesión revocada.
-  const leaving = useRef(false);
+  const queryClient = useQueryClient();
 
   const clearSession = useCallback(() => {
     setVerificationPending(false);
@@ -66,7 +65,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(USER_KEY);
     setToken(null);
     setUser(null);
-  }, []);
+    // La caché de consultas guarda datos de la cuenta que acaba de salir: si se
+    // conserva, otra cuenta en la misma pestaña podría verlos desde /perfil.
+    queryClient.clear();
+  }, [queryClient]);
 
   useEffect(() => {
     if (!token) {
@@ -104,10 +106,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Manejo central de la sesión revocada: cualquier 401 `no_autenticado` de una
   // petición autenticada limpia el estado local una sola vez y deja el aviso
-  // para /ingresar.
+  // para /ingresar. `api.ts` sólo lo dispara si el token sigue siendo el vigente.
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      if (leaving.current) return;
       clearSession();
       setSessionExpired(true);
     });
@@ -129,16 +130,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    leaving.current = true;
+    // El orden importa: la sesión local se cierra antes de hablar con el
+    // backend, así una respuesta lenta o perdida no deja el token en el
+    // navegador. El aviso al servidor viaja con el token ya capturado.
+    const vigente = getStoredToken();
+    setSessionExpired(false);
+    clearSession();
+    if (!vigente) return;
     try {
-      await api.logout();
+      await api.logout(vigente);
     } catch {
-      // Aunque el servidor falle o la sesión ya no exista, la sesión local se
-      // cierra: el token guardado deja de usarse.
-    } finally {
-      setSessionExpired(false);
-      clearSession();
-      leaving.current = false;
+      // Si el servidor falla o ya no reconoce la sesión, la local ya está cerrada.
     }
   }, [clearSession]);
 

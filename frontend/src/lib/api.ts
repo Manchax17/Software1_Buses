@@ -67,6 +67,9 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   auth?: boolean;
+  // Token explícito cuando la sesión local ya se cerró y sólo queda avisar al
+  // backend (salir): no se lee del almacenamiento porque ya está limpio.
+  token?: string;
 };
 
 // Una sesión revocada o vencida llega como 401 con code "no_autenticado" en
@@ -98,7 +101,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  const token = options.auth ? getStoredToken() : null;
+  const token = options.token ?? (options.auth ? getStoredToken() : null);
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -123,8 +126,16 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const payload = data as { detail?: unknown; message?: unknown; code?: string } | null;
     // Sólo las peticiones autenticadas con token pueden perder su sesión, y el
     // contrato del backend marca la revocación con `no_autenticado`. El 401 de
-    // un inicio de sesión fallido (auth: false) nunca entra aquí.
-    if (response.status === 401 && options.auth && token && payload?.code === "no_autenticado") {
+    // un inicio de sesión fallido (auth: false) nunca entra aquí. Además, el
+    // token que produjo el 401 debe seguir siendo el vigente: una respuesta
+    // tardía de una sesión anterior no puede cerrar un ingreso recién hecho.
+    if (
+      response.status === 401
+      && options.auth
+      && token
+      && payload?.code === "no_autenticado"
+      && token === getStoredToken()
+    ) {
       unauthorizedHandler?.();
     }
     throw new ApiError(
@@ -233,8 +244,12 @@ export const api = {
       method: "POST",
       auth: true,
     }),
-  logout: () =>
-    request<{ detail: string }>("/usuarios/salir", { method: "POST", auth: true }),
+  logout: (token?: string) =>
+    request<{ detail: string }>("/usuarios/salir", {
+      method: "POST",
+      auth: true,
+      token,
+    }),
   recover: (correo: string) =>
     request<{ detail: string }>("/usuarios/recuperar", {
       method: "POST",

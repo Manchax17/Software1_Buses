@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { App } from "../App";
+import { api } from "../lib/api";
 import { AuthProvider } from "../lib/auth";
 import type { Sesion, Tiquete, Usuario } from "../lib/types";
 
@@ -93,14 +94,25 @@ function requests(path: string) {
 let perfil: Usuario;
 let sesiones: Sesion[];
 let sesionRevocada: boolean;
-let respuestaSalir: () => Response;
+let respuestaSalir: () => Response | Promise<Response>;
 
 function renderRoute(path: string, autenticado = false) {
+  return renderRouteCon(
+    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    path,
+    autenticado,
+  );
+}
+
+function renderRouteCon(
+  queryClient: QueryClient,
+  path: string,
+  autenticado = false,
+) {
   if (autenticado) {
     localStorage.setItem("transporte_token", "token-de-prueba");
     localStorage.setItem("transporte_usuario", JSON.stringify(usuario));
   }
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
@@ -323,4 +335,82 @@ it("cambia la contraseña desde el modal y avisa del cierre de las demás sesion
     ],
   ]);
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+// --- Regresiones de la revisión independiente (caché compartida y 401 tardío)
+
+it("guarda el perfil y las sesiones bajo la cuenta y vacía la caché al salir", async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderRouteCon(queryClient, "/perfil", true);
+
+  const sesionesRegion = await screen.findByRole("region", { name: "Sesiones activas" });
+  const claves = queryClient.getQueryCache().getAll().map((entrada) => entrada.queryKey);
+  // La caché de una cuenta no puede quedar bajo una clave compartida entre cuentas.
+  expect(claves).toContainEqual(["perfil", usuario.id_usuario]);
+  expect(claves).toContainEqual(["sesiones", usuario.id_usuario]);
+  expect(claves).not.toContainEqual(["perfil"]);
+  expect(claves).not.toContainEqual(["sesiones"]);
+
+  fireEvent.click(within(sesionesRegion).getByRole("button", { name: "Cerrar sesión" }));
+  await screen.findByRole("heading", { name: "Bienvenido de nuevo" });
+
+  // Ni la clave del perfil ni los datos de la cuenta anterior sobreviven a la salida.
+  const restos = queryClient
+    .getQueryCache()
+    .getAll()
+    .filter((entrada) => JSON.stringify(entrada.state.data ?? "").includes(usuario.correo));
+  expect(restos).toEqual([]);
+  expect(queryClient.getQueryCache().getAll().map((entrada) => entrada.queryKey))
+    .not.toContainEqual(["perfil", usuario.id_usuario]);
+});
+
+it("un 401 que llega tarde no cierra la sesión que se abrió después", async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  function SinContenido() {
+    return null;
+  }
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <AuthProvider>
+          <SinContenido />
+        </AuthProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  // La petición viaja con la sesión anterior...
+  localStorage.setItem("transporte_token", "token-anterior");
+  localStorage.setItem("transporte_usuario", JSON.stringify(usuario));
+  let responder!: (respuesta: Response) => void;
+  fetchMock.mockImplementationOnce(
+    () => new Promise<Response>((listo) => {
+      responder = listo;
+    }),
+  );
+  const enVuelo = api.me();
+
+  // ...y la persona vuelve a ingresar antes de que llegue su respuesta.
+  localStorage.setItem("transporte_token", "token-nuevo");
+  responder(response({ detail: "Sesión inválida o vencida", code: "no_autenticado" }, 401));
+  await expect(enVuelo).rejects.toThrow();
+
+  expect(localStorage.getItem("transporte_token")).toBe("token-nuevo");
+  expect(localStorage.getItem("transporte_usuario")).not.toBeNull();
+});
+
+it("cierra la sesión local sin esperar la respuesta del backend", async () => {
+  // El backend nunca responde: aun así la sesión local debe quedar cerrada.
+  respuestaSalir = () => new Promise<Response>(() => {});
+  renderRoute("/perfil", true);
+
+  const sesionesRegion = await screen.findByRole("region", { name: "Sesiones activas" });
+  fireEvent.click(within(sesionesRegion).getByRole("button", { name: "Cerrar sesión" }));
+
+  await waitFor(() => expect(localStorage.getItem("transporte_token")).toBeNull());
+  expect(localStorage.getItem("transporte_usuario")).toBeNull();
+  // El aviso al backend sí se envió, con el token capturado antes de limpiar.
+  expect(requests("/api/usuarios/salir")).toHaveLength(1);
 });

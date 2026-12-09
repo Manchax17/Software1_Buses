@@ -106,13 +106,19 @@ export function ProfilePage() {
   const sesionesId = useId();
   const compraId = useId();
 
-  const perfilQuery = useQuery({ queryKey: ["perfil"], queryFn: api.me });
+  // Las claves llevan el identificador de la cuenta: la caché de un usuario no
+  // puede servirse a otro que use el mismo navegador.
+  const usuarioId = authUser?.id_usuario;
+  const perfilQuery = useQuery({
+    queryKey: ["perfil", usuarioId],
+    queryFn: api.me,
+  });
   const tiquetesQuery = useQuery({
-    queryKey: ["tiquetes"],
+    queryKey: ["tiquetes", usuarioId],
     queryFn: api.getMisTiquetes,
   });
   const sesionesQuery = useQuery({
-    queryKey: ["sesiones"],
+    queryKey: ["sesiones", usuarioId],
     queryFn: api.getSesiones,
   });
 
@@ -135,7 +141,7 @@ export function ProfilePage() {
     onSuccess: (actualizado) => {
       setEditingName(false);
       setNotice("Nombre actualizado.");
-      queryClient.setQueryData(["perfil"], actualizado);
+      queryClient.setQueryData(["perfil", usuarioId], actualizado);
       // El encabezado comparte el usuario autenticado: se actualiza sin re-login.
       updateUser(actualizado);
     },
