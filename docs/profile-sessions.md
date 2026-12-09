@@ -49,6 +49,15 @@ Una sola migración aditiva, `backend/alembic/versions/0007_sesiones_y_bloqueo.p
 `downgrade` rechaza revertir si la tabla no existe y elimina sólo lo que esta revisión creó.
 No toca tablas financieras, reservas, compras, tiquetes ni `google_sub`.
 
+Segunda migración, `backend/alembic/versions/0008_intentos_cambio_contrasena.py`
+(`down_revision = 0007_sesiones_y_bloqueo`), también aditiva:
+
+- `usuario.intentos_contrasena_fallidos INTEGER NOT NULL DEFAULT 0`
+- `usuario.bloqueado_contrasena_hasta TIMESTAMPTZ NULL`
+
+Son el contador y el bloqueo de la verificación de la contraseña actual en el perfil. Están
+separados de los del ingreso a propósito (ver §4.4) y no crean tablas nuevas.
+
 El nombre de tabla es **singular** (`sesion`), la convención del repositorio; la rama original
 usaba `sesiones`.
 
@@ -59,7 +68,7 @@ Todos bajo `settings.api_prefix` (`/api`). Los protegidos exigen un JWT con `sid
 | Método y ruta | Qué hace | Errores propios |
 |---|---|---|
 | `PATCH /usuarios/yo` | Actualiza `nombre` (recorta espacios, 2–120). El resto de campos se rechaza. | 422 si envía `correo`, `rol`, `estado` o un nombre inválido |
-| `POST /usuarios/cambiar-contrasena` | Verifica la actual, rechaza reutilizarla, revoca las demás sesiones y los tokens de recuperación | 400 contraseña actual incorrecta o nueva igual; 409 cuenta de Google |
+| `POST /usuarios/cambiar-contrasena` | Verifica la actual, rechaza reutilizarla, revoca las demás sesiones y los tokens de recuperación | 400 contraseña actual incorrecta o nueva igual; 409 cuenta de Google; 423 demasiados intentos |
 | `POST /usuarios/salir` | Cierra la sesión del token actual | 401 si la sesión ya no existe |
 | `GET /usuarios/sesiones` | Lista las sesiones vigentes propias: `creada_en`, `fecha_expiracion`, `actual` | — |
 | `POST /usuarios/sesiones/cerrar-otras` | Cierra todas menos la actual y devuelve `{cerradas}` | — |
@@ -84,6 +93,14 @@ no necesitan identificadores).
 4. **Bloqueo persistente y atómico.** El contador se incrementa con la fila bloqueada; nunca con
    un `+= 1` sin bloqueo. El intento fallido se confirma con `commit` **antes** de responder 401,
    porque es el dato que hace que el bloqueo sobreviva a un reinicio del backend.
+   La verificación de la contraseña actual en el perfil usa el **mismo mecanismo con un contador
+   propio** (`intentos_contrasena_fallidos` / `bloqueado_contrasena_hasta`, migración `0008`):
+   cinco fallos dejan la operación bloqueada quince minutos con 423
+   `cambio_contrasena_bloqueado`, el quinto intento se confirma con `commit` igual que en el
+   ingreso, y con el límite alcanzado **no se compara ninguna contraseña**, así que el endpoint
+   deja de ser un oráculo. No comparte estado con el contador de ingreso: un error de tipeo en el
+   perfil no bloquea la entrada, un intento fallido de entrada no consume intentos del perfil y
+   rotar de sesión no reinicia el límite (el contador es de la cuenta, no de la sesión).
 5. **Anti-enumeración.** Una cuenta inexistente recibe la misma respuesta HTTP y el mismo código
    que una contraseña incorrecta, y **no escribe filas**: su bloqueo vive en un mapa en memoria
    acotado. Las cuentas reales nunca dependen de ese mapa. La respuesta es idéntica; el tiempo no
@@ -110,7 +127,10 @@ no necesitan identificadores).
     anterior no expulsa a quien acaba de ingresar.
 13. **Cerrar sesión no espera a la red.** El estado local se borra antes de avisar al backend, y
     el aviso viaja con el token capturado previamente; una respuesta lenta o perdida nunca deja
-    el token en el navegador.
+    el token en el navegador. **Eso no equivale a una revocación garantizada en el servidor**: si
+    la petición no llega, la fila `sesion` sigue activa hasta que venza, y el token seguiría
+    sirviendo para quien lo tuviera. La revocación efectiva requiere que la petición llegue, que
+    se cierre la sesión desde otro dispositivo o que la contraseña se cambie o restablezca.
 
 ## 5. Frontend
 
@@ -125,9 +145,9 @@ no necesitan identificadores).
   indicador de compra pendiente sigue igual y en el mismo lugar.
 - `frontend/src/lib/auth.tsx`: `logout` asíncrono que cierra primero el estado local y después
   avisa al backend con el token capturado; limpia siempre, incluso si la respuesta falla o nunca
-  llega. Manejo central de la sesión revocada (`SessionExpiredRedirect` +
-  `SessionExpiredNotice`) que sólo actúa si el token del 401 sigue vigente, y vaciado de la caché
-  de consultas al cerrar sesión.
+  llega (la sesión del servidor sólo se revoca si el aviso llega: ver §4.13). Manejo central de la
+  sesión revocada (`SessionExpiredRedirect` + `SessionExpiredNotice`) que sólo actúa si el token
+  del 401 sigue vigente, y vaciado de la caché de consultas al cerrar sesión.
 - Las claves de caché del perfil, los tiquetes y las sesiones incluyen el identificador de la
   cuenta, de modo que la caché de un usuario no puede servirse a otro.
 - `frontend/src/lib/api.ts`: `updateMe`, `changePassword`, `getSesiones`, `cerrarOtrasSesiones`,
@@ -170,13 +190,13 @@ endpoint actual (ver §7).
 6. **El bloqueo de la cuenta se sostiene mientras dure la solicitud**: verificar bcrypt con la
    fila bloqueada mantiene el bloqueo unos milisegundos por intento. Es el precio de que C1 se
    cumpla en un despliegue con varios workers.
-7. **`cambiar-contrasena` no aplica el bloqueo por intentos fallidos.** Exige la contraseña actual
-   y responde 400 si no coincide, pero no incrementa `intentos_fallidos` ni bloquea la cuenta.
-   Quien ya tenga una sesión válida puede probar contraseñas por esa vía sin el límite de cinco
-   intentos que protege `/ingresar`. Se deja así a propósito para no bloquear la cuenta por un
-   error de tipeo dentro de una sesión propia y porque la superficie exige un token válido; si se
-   quiere cerrar del todo, el siguiente paso es reutilizar `register_failed_attempt` bajo el mismo
-   bloqueo de fila, con su propia prueba de concurrencia.
+7. **El límite de `cambiar-contrasena` sólo protege esa operación.** Tras cinco verificaciones
+   fallidas de la contraseña actual, la cuenta queda quince minutos sin poder cambiar la
+   contraseña desde el perfil (423), pero **entrar, cerrar sesiones y restablecer por recuperación
+   siguen funcionando**. Es deliberado: comparte los valores del bloqueo de ingreso pero no el
+   contador, así que un error de tipeo en el perfil no deja a nadie fuera de su cuenta, y quien
+   tenga una sesión válida sólo puede causar una molestia acotada, con salida por recuperación y
+   con vencimiento propio. No se añadió captcha ni límite por IP.
 
 ## 8. Fuera de alcance (recomendación separada)
 
@@ -192,19 +212,19 @@ Línea base medida en un árbol separado sobre `0a99247` (mismo `pytest -q` comp
 
 | Medición | Antes (`0a99247`) | Después (`57e5f2f`) |
 |---|---|---|
-| Backend (`pytest -q`) | 538 passed | **567 passed**, 0 fallos, 0 errores |
-| Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **178 passed** (11 archivos) |
+| Backend (`pytest -q`) | 538 passed | **573 passed**, 0 fallos, 0 errores |
+| Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **179 passed** (11 archivos) |
 | `npm run typecheck` | limpio | limpio |
 | `npm run build` | correcto | correcto (`✓ built in 395ms`) |
 | `docker compose --profile api build` | correcto | correcto |
 
-La diferencia de 29 pruebas backend y 13 frontend es exactamente el total de casos nuevos; no se
+La diferencia de 35 pruebas backend y 14 frontend es exactamente el total de casos nuevos; no se
 eliminó ninguna prueba y sólo se reescribió una del frontend cuyo contrato cambió (afirmaba que
 `/perfil` respondía 404).
 
 ### 9.1 Backend
 
-- Suite completa: `567 passed` en 461 s, con PostgreSQL 18 real por testcontainers en las pruebas
+- Suite completa: `573 passed` en 484 s, con PostgreSQL 18 real por testcontainers en las pruebas
   marcadas `integration` (migraciones, concurrencia, reservas, Wompi, recuperación, semillas).
 - Validación de migraciones: incluida en la suite (`test_integration_postgres.py`), que aplica
   `upgrade head` y `downgrade base` sobre PostgreSQL 18 real.
@@ -212,17 +232,18 @@ eliminó ninguna prueba y sólo se reescribió una del frontend cuyo contrato ca
 
 Pruebas nuevas:
 
-- `backend/tests/test_profile_sessions.py` — 28 casos sobre PostgreSQL 18 real: `sid`
+- `backend/tests/test_profile_sessions.py` — 35 casos sobre PostgreSQL 18 real: `sid`
   ausente/ajeno/vencido/revocado, salida, listado sin identificadores, cierre de las demás,
   cambio de contraseña (éxito, actual incorrecta, reutilización, tokens de recuperación, cuenta
   Google), perfil y campos no editables, bloqueo persistente y su expiración, anti-enumeración,
-  cuenta inactiva, y concurrencia real con dos y cuatro hilos más una carrera entre inicio de
-  sesión y cambio de contraseña.
-- `frontend/src/test/profile.test.tsx` — 13 casos: acceso anónimo rechazado, edición de nombre,
+  cuenta inactiva, límite de intentos del cambio de contraseña (con su independencia respecto del
+  ingreso, su vencimiento, su reinicio y ocho intentos simultáneos), y concurrencia real con dos y
+  cuatro hilos más una carrera entre inicio de sesión y cambio de contraseña.
+- `frontend/src/test/profile.test.tsx` — 14 casos: acceso anónimo rechazado, edición de nombre,
   sesión revocada, 401 de ingreso fallido, salida correcta, fallida y sin respuesta del backend,
   listado y cierre de las demás sesiones, estadísticas e historial, modal de contraseña, caché
-  acotada por cuenta vaciada al salir, 401 tardío que no cierra un ingreso nuevo, y edición tardía
-  que no revive una sesión cerrada.
+  acotada por cuenta vaciada al salir, 401 tardío que no cierra un ingreso nuevo, edición tardía
+  que no revive una sesión cerrada, y bloqueo por intentos mostrado en el diálogo.
 
 ## 9.2 Revisión independiente
 
@@ -242,7 +263,10 @@ se aplicaron en `c90b323`. La advertencia sobre el contador en `cambiar-contrase
 limitación documentada (§7.7) y la de reintento tras expirar el bloqueo fue **refutada** por el
 refutador del proveedor.
 
-El candidato aprobado es `81073f0`. Los commits posteriores son exclusivamente de documentación.
+Tras el segundo ciclo quedó abierta una advertencia informativa (R1-001): el cambio de contraseña
+no limitaba los intentos con la contraseña actual. Se resolvió como trabajo posterior,
+con contador persistente propio y seis pruebas nuevas (§4.4 y §7.7), y esa resolución se sometió a su
+propio ciclo de revisión.
 
 Las pruebas de concurrencia no usan `asyncio.gather` dentro del mismo bucle: el verificador de
 bcrypt bloquea el hilo, así que dos peticiones del mismo proceso nunca compiten por la fila.

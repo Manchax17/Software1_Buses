@@ -171,6 +171,7 @@ async def actualizar_yo(
     ),
     responses={
         400: {"description": "La contraseña actual es incorrecta o la nueva es inválida."},
+        423: {"description": "Demasiados intentos con la contraseña actual."},
         409: {"description": "La cuenta inicia sesión con Google."},
     },
 )

@@ -214,3 +214,33 @@ async def clear_failed_attempts(session: AsyncSession, user: Usuario) -> None:
     user.intentos_fallidos = 0
     user.bloqueado_hasta = None
     await session.flush()
+
+
+# ------------------------------------------- intentos del cambio de contraseña
+async def register_password_attempt(
+    session: AsyncSession,
+    user: Usuario,
+    *,
+    intentos_maximos: int,
+    minutos_bloqueo: int,
+    now: datetime,
+) -> tuple[int, datetime | None]:
+    """Incrementar el contador del cambio de contraseña con la fila ya bloqueada.
+
+    Es un contador distinto del de inicio de sesión a propósito: así un error de tipeo en
+    el perfil no bloquea la entrada de la cuenta, ni un intento fallido de entrada consume
+    intentos del perfil. El llamador debe haber obtenido ``user`` con ``lock_user_by_id``;
+    esa sección crítica es la que impide perder incrementos simultáneos.
+    """
+    user.intentos_contrasena_fallidos += 1
+    if user.intentos_contrasena_fallidos >= intentos_maximos:
+        user.bloqueado_contrasena_hasta = now + timedelta(minutes=minutos_bloqueo)
+        user.intentos_contrasena_fallidos = 0
+    await session.flush()
+    return user.intentos_contrasena_fallidos, user.bloqueado_contrasena_hasta
+
+
+async def clear_password_attempts(session: AsyncSession, user: Usuario) -> None:
+    user.intentos_contrasena_fallidos = 0
+    user.bloqueado_contrasena_hasta = None
+    await session.flush()

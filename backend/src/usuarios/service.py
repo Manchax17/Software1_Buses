@@ -35,6 +35,10 @@ from usuarios.schemas import (
 RECOVERY_TOKEN_MINUTES = 30
 MAX_FAILED_ATTEMPTS = 5          # Autenticacion.intentosMaximos
 LOCK_MINUTES = 15
+# Verificar la contraseña actual desde el perfil no puede ser un oráculo ilimitado.
+# Se usan los mismos valores que el bloqueo de ingreso, sobre un contador propio.
+MAX_PASSWORD_CHECKS = 5          # Autenticacion.intentosMaximos
+PASSWORD_CHECK_LOCK_MINUTES = 15
 # La fila de sesión vence un poco después del ``exp`` del JWT: si el reloj del cliente
 # va adelantado, la sesión sigue siendo válida mientras el token lo sea, y nunca al revés.
 SESSION_EXPIRY_GRACE = timedelta(seconds=60)
@@ -46,6 +50,17 @@ class AccountLockedError(DomainError):
 
     status_code = 423
     code = "cuenta_bloqueada"
+
+
+class PasswordAttemptsExceeded(DomainError):
+    """Demasiadas verificaciones fallidas de la contraseña actual (423).
+
+    Se distingue del bloqueo de ingreso a propósito: sólo impide cambiar la contraseña
+    desde el perfil, no entrar a la cuenta ni restablecerla por recuperación.
+    """
+
+    status_code = 423
+    code = "cambio_contrasena_bloqueado"
 
 
 # correo -> (intentos fallidos consecutivos, bloqueado_hasta)
@@ -299,6 +314,8 @@ async def reset_password(session: AsyncSession, data: RestablecerRequest) -> Non
     # La contraseña anterior deja de existir: toda sesión abierta con ella se revoca.
     await repository.close_user_sessions(session, user_id)
     await repository.clear_failed_attempts(session, user)
+    # El bloqueo del cambio de contraseña caduca con la contraseña que lo produjo.
+    await repository.clear_password_attempts(session, user)
     await session.commit()
     _forget_unknown_account(correo)  # desbloquea solo tras confirmación durable
 
@@ -340,7 +357,30 @@ async def change_password(
             "Esta cuenta inicia sesión con Google. Usa la recuperación de contraseña "
             "si necesitas acceso con contraseña."
         )
+
+    now = _now()
+    if _is_locked(locked.bloqueado_contrasena_hasta, now):
+        # Se evalúa antes de contar y antes de verificar: con el límite alcanzado no se
+        # compara ninguna contraseña, así el endpoint deja de ser un oráculo.
+        raise PasswordAttemptsExceeded(
+            "Demasiados intentos con la contraseña actual. Espera "
+            f"{PASSWORD_CHECK_LOCK_MINUTES} minutos o restablece el acceso desde "
+            "«Olvidé mi contraseña»."
+        )
+    if locked.bloqueado_contrasena_hasta is not None:
+        locked.bloqueado_contrasena_hasta = None  # el bloqueo venció: se reanuda el conteo
+
     if not security.verify_password(data.password_actual, locked.password_hash):
+        await repository.register_password_attempt(
+            session,
+            locked,
+            intentos_maximos=MAX_PASSWORD_CHECKS,
+            minutos_bloqueo=PASSWORD_CHECK_LOCK_MINUTES,
+            now=now,
+        )
+        # El intento se confirma aunque la respuesta sea 400: el bloqueo tiene que
+        # sobrevivir a un reinicio y a una petición que el cliente nunca reciba.
+        await session.commit()
         raise DomainError("La contraseña actual no es correcta.")
     if data.password_nueva == data.password_actual or security.verify_password(
         data.password_nueva, locked.password_hash
@@ -352,7 +392,6 @@ async def change_password(
     except ValueError:
         raise DomainError("Contraseña inválida.") from None
 
-    now = _now()
     locked.password_hash = nuevo_hash
     # Los enlaces de recuperación pendientes perderían sentido con la contraseña nueva.
     await repository.invalidate_user_tokens(session, locked.id_usuario, now)
@@ -361,6 +400,7 @@ async def change_password(
         session, locked.id_usuario, current_session_id
     )
     await repository.clear_failed_attempts(session, locked)
+    await repository.clear_password_attempts(session, locked)
     await session.commit()
 
 

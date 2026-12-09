@@ -726,3 +726,203 @@ async def test_login_concurrente_con_cambio_no_emite_sesion_valida(pg_url, entor
         assert await _intento_valido(pg_url, correo, CLAVE) is None
 
     assert sobrevivientes <= 6
+
+
+# --------------------------------- límite de intentos al cambiar contraseña
+async def _contador_cambio(entorno, user_id: int) -> tuple:
+    filas = await entorno.filas(
+        "SELECT intentos_contrasena_fallidos, bloqueado_contrasena_hasta "
+        "FROM usuario WHERE id_usuario = :id",
+        {"id": user_id},
+    )
+    return filas[0]
+
+
+MENSAJE_BLOQUEO_CAMBIO = (
+    "Demasiados intentos con la contraseña actual. Espera "
+    f"{service.PASSWORD_CHECK_LOCK_MINUTES} minutos o restablece el acceso desde "
+    "«Olvidé mi contraseña»."
+)
+
+
+async def test_cambiar_contrasena_limita_los_intentos_fallidos(api, entorno, caplog):
+    """El endpoint deja de ser un oráculo de contraseñas tras cinco fallos."""
+    user_id, correo = await entorno.crear()
+    token = await token_valido(api, correo)
+    equivocada = "clave-equivocada-privada"
+
+    for _ in range(service.MAX_PASSWORD_CHECKS):
+        respuesta = await api.post(
+            CAMBIAR,
+            headers=cabecera(token),
+            json={"password_actual": equivocada, "password_nueva": CLAVE_NUEVA},
+        )
+        assert respuesta.status_code == 400
+        assert respuesta.json()["detail"] == "La contraseña actual no es correcta."
+
+    intentos, bloqueado = await _contador_cambio(entorno, user_id)
+    assert intentos == 0
+    assert bloqueado > datetime.now(UTC)
+
+    # Con el límite alcanzado ni siquiera se evalúa la contraseña correcta.
+    respuesta = await api.post(
+        CAMBIAR,
+        headers=cabecera(token),
+        json={"password_actual": CLAVE, "password_nueva": CLAVE_NUEVA},
+    )
+    assert respuesta.status_code == 423
+    assert respuesta.json() == {
+        "code": "cambio_contrasena_bloqueado",
+        "detail": MENSAJE_BLOQUEO_CAMBIO,
+    }
+
+    # El bloqueo no toca la sesión, ni la contraseña, ni el ingreso.
+    assert (await api.get(YO, headers=cabecera(token))).status_code == 200
+    assert (await api.get(SESIONES, headers=cabecera(token))).status_code == 200
+    assert (await ingresar(api, correo, CLAVE)).status_code == 200
+    assert (await ingresar(api, correo, CLAVE_NUEVA)).status_code == 401
+
+    # Ninguna contraseña, ni la correcta ni la intentada, queda en los registros.
+    assert equivocada not in caplog.text
+    assert CLAVE not in caplog.text
+    assert CLAVE_NUEVA not in caplog.text
+
+
+async def test_el_limite_del_cambio_no_interfiere_con_el_del_ingreso(api, entorno):
+    """Los dos contadores son independientes en ambos sentidos."""
+    user_id, correo = await entorno.crear()
+    token = await token_valido(api, correo)
+
+    # Cuatro ingresos fallidos no consumen intentos del perfil.
+    for _ in range(service.MAX_FAILED_ATTEMPTS - 1):
+        assert (await ingresar(api, correo, "clave-equivocada")).status_code == 401
+    respuesta = await api.post(
+        CAMBIAR,
+        headers=cabecera(token),
+        json={"password_actual": "clave-equivocada", "password_nueva": CLAVE_NUEVA},
+    )
+    assert respuesta.status_code == 400
+    assert (await _contador_cambio(entorno, user_id))[0] == 1
+
+    # Cinco fallos del perfil tampoco bloquean el ingreso.
+    for _ in range(service.MAX_PASSWORD_CHECKS - 1):
+        await api.post(
+            CAMBIAR,
+            headers=cabecera(token),
+            json={"password_actual": "clave-equivocada", "password_nueva": CLAVE_NUEVA},
+        )
+    assert (await _contador_cambio(entorno, user_id))[1] > datetime.now(UTC)
+    assert (await ingresar(api, correo, CLAVE)).status_code == 200
+    assert (await entorno.usuario(user_id))[2:] == (0, None)
+
+
+async def test_el_bloqueo_del_cambio_se_levanta_al_expirar(api, entorno):
+    user_id, correo = await entorno.crear()
+    token = await token_valido(api, correo)
+    for _ in range(service.MAX_PASSWORD_CHECKS):
+        await api.post(
+            CAMBIAR,
+            headers=cabecera(token),
+            json={"password_actual": "clave-equivocada", "password_nueva": CLAVE_NUEVA},
+        )
+
+    await entorno.ejecutar(
+        "UPDATE usuario SET bloqueado_contrasena_hasta = :pasado WHERE id_usuario = :id",
+        {"pasado": datetime.now(UTC) - timedelta(minutes=1), "id": user_id},
+    )
+
+    respuesta = await api.post(
+        CAMBIAR,
+        headers=cabecera(token),
+        json={"password_actual": CLAVE, "password_nueva": CLAVE_NUEVA},
+    )
+    assert respuesta.status_code == 200
+    assert await _contador_cambio(entorno, user_id) == (0, None)
+    assert (await ingresar(api, correo, CLAVE_NUEVA)).status_code == 200
+
+
+async def test_un_cambio_exitoso_reinicia_el_contador(api, entorno):
+    user_id, correo = await entorno.crear()
+    token = await token_valido(api, correo)
+    for _ in range(3):
+        await api.post(
+            CAMBIAR,
+            headers=cabecera(token),
+            json={"password_actual": "clave-equivocada", "password_nueva": CLAVE_NUEVA},
+        )
+    assert (await _contador_cambio(entorno, user_id))[0] == 3
+
+    assert (await api.post(
+        CAMBIAR,
+        headers=cabecera(token),
+        json={"password_actual": CLAVE, "password_nueva": CLAVE_NUEVA},
+    )).status_code == 200
+    assert await _contador_cambio(entorno, user_id) == (0, None)
+
+
+async def test_restablecer_contrasena_limpia_el_limite_del_cambio(api, entorno):
+    user_id, correo = await entorno.crear()
+    token = await token_valido(api, correo)
+    for _ in range(service.MAX_PASSWORD_CHECKS):
+        await api.post(
+            CAMBIAR,
+            headers=cabecera(token),
+            json={"password_actual": "clave-equivocada", "password_nueva": CLAVE_NUEVA},
+        )
+    valor = "token-de-recuperacion-que-desbloquea"
+    await entorno.ejecutar(
+        "INSERT INTO token_recuperacion (id_usuario, token_hash, fecha_expiracion) "
+        "VALUES (:id, :hash, :expira)",
+        {
+            "id": user_id,
+            "hash": sha256(valor.encode()).hexdigest(),
+            "expira": datetime.now(UTC) + timedelta(minutes=10),
+        },
+    )
+
+    assert (await api.post(RESTABLECER, json={"token": valor, "password": CLAVE_NUEVA})).status_code == 200
+    assert await _contador_cambio(entorno, user_id) == (0, None)
+
+
+async def _cambio_fallido(url: str, user_id: int, sid: str, actual: str) -> str:
+    engine = _motor(url)
+    factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    try:
+        async with factory() as session:
+            titular = Usuario(nombre="Clave", correo=f"shell-{uuid4().hex[:8]}@example.test")
+            titular.id_usuario = user_id
+            try:
+                await service.change_password(
+                    session,
+                    titular,
+                    CambiarContrasenaRequest(password_actual=actual, password_nueva="otra-clave-9"),
+                    current_session_id=sid,
+                )
+            except service.PasswordAttemptsExceeded:
+                return "423"
+            except DomainError:
+                return "400"
+            return "200"
+    finally:
+        await engine.dispose()
+
+
+async def test_ocho_intentos_concurrentes_de_cambio_respetan_el_limite(pg_url, entorno):
+    """Con intentos simultáneos, exactamente cinco se verifican y el resto se bloquea."""
+    user_id, correo = await entorno.crear()
+    token = await _intento_valido(pg_url, correo, CLAVE)
+    assert token is not None
+    sid = security.decode_access_token(token)["sid"]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futuros = [
+            pool.submit(_en_hilo, _cambio_fallido, pg_url, user_id, sid, f"mala-{indice}")
+            for indice in range(8)
+        ]
+        resultados = [futuro.result(timeout=90) for futuro in futuros]
+
+    assert resultados.count("400") == service.MAX_PASSWORD_CHECKS
+    assert resultados.count("423") == 8 - service.MAX_PASSWORD_CHECKS
+    intentos, bloqueado = await _contador_cambio(entorno, user_id)
+    assert intentos == 0
+    assert bloqueado is not None and bloqueado > datetime.now(UTC)

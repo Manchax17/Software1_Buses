@@ -57,6 +57,15 @@ class Usuario(Base):
         Integer, nullable=False, server_default=text("0")
     )
     bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Contador propio de la verificación de la contraseña actual en el perfil. No se
+    # comparte con el del ingreso: un error de tipeo al cambiarla no debe bloquear la
+    # entrada, ni un intento fallido de entrada debe consumir intentos del perfil.
+    intentos_contrasena_fallidos: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    bloqueado_contrasena_hasta: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
 
     tokens_recuperacion: Mapped[list["TokenRecuperacion"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan"

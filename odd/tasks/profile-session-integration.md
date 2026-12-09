@@ -375,3 +375,15 @@ cuenta guardada sea la misma; prueba de regresión roja sin el arreglo. Ciclo ce
 Queda como limitación documentada (§7.7 de `docs/profile-sessions.md`) que `cambiar-contrasena` no
 incremente el contador de intentos fallidos, y el hallazgo sobre el reintento tras expirar el
 bloqueo fue refutado por el proveedor.
+
+**L11** — Encargo de cierre: resolver el hallazgo R1-001 (intentos ilimitados de contraseña actual
+en `POST /usuarios/cambiar-contrasena`). Se añadió la migración `0008_intentos_cambio_contrasena`
+con un contador y un bloqueo **propios de esa operación**, separados de los del ingreso, sobre el
+mismo bloqueo de fila ya existente (orden usuario → sesiones intacto): cinco fallos → 423
+`cambio_contrasena_bloqueado` durante 15 minutos, quinto intento confirmado con `commit`, y con el
+límite alcanzado no se compara ninguna contraseña. Seis pruebas nuevas en backend (límite,
+independencia bidireccional con el ingreso, vencimiento, reinicio tras éxito, limpieza por
+recuperación y ocho intentos concurrentes) y una en frontend que verifica el mensaje del 423 en el
+diálogo. Verificado rojo con la comprobación del límite neutralizada (2 failed). Además se
+precisó en la documentación que el cierre de sesión sin red no garantiza la revocación en el
+servidor.

@@ -95,6 +95,7 @@ let perfil: Usuario;
 let sesiones: Sesion[];
 let sesionRevocada: boolean;
 let respuestaSalir: () => Response | Promise<Response>;
+let respuestaCambio: () => Response;
 
 function renderRoute(path: string, autenticado = false) {
   return renderRouteCon(
@@ -129,6 +130,7 @@ beforeEach(() => {
   sesiones = [sesionActual, otraSesion];
   sesionRevocada = false;
   respuestaSalir = () => response({ detail: "Sesión cerrada" });
+  respuestaCambio = () => response({ detail: "Contraseña actualizada" });
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url, init) => {
     const path = new URL(url, "http://localhost").pathname;
@@ -149,7 +151,7 @@ beforeEach(() => {
       case "/api/usuarios/salir":
         return respuestaSalir();
       case "/api/usuarios/cambiar-contrasena":
-        return response({ detail: "Contraseña actualizada" });
+        return respuestaCambio();
       case "/api/usuarios/ingresar":
         return response({ detail: "Credenciales inválidas", code: "no_autenticado" }, 401);
       case "/api/mis-tiquetes":
@@ -445,4 +447,31 @@ it("no revive la identidad anterior si la edición termina después de cambiar d
   // La respuesta de la cuenta anterior no puede sobrescribir la sesión vigente.
   expect(JSON.parse(localStorage.getItem("transporte_usuario") ?? "null")).toEqual(otra);
   expect(localStorage.getItem("transporte_token")).toBe("token-de-otra-cuenta");
+});
+
+it("muestra el bloqueo por intentos cuando el servidor lo impone", async () => {
+  const detalle =
+    "Demasiados intentos con la contraseña actual. Espera 15 minutos o restablece " +
+    "el acceso desde «Olvidé mi contraseña».";
+  respuestaCambio = () => response({ detail: detalle, code: "cambio_contrasena_bloqueado" }, 423);
+  renderRoute("/perfil", true);
+
+  const seguridad = await screen.findByRole("region", { name: "Seguridad" });
+  fireEvent.click(within(seguridad).getByRole("button", { name: "Cambiar contraseña" }));
+  const dialogo = await screen.findByRole("dialog", { name: "Cambiar contraseña" });
+  fireEvent.change(within(dialogo).getByLabelText("Contraseña actual"), {
+    target: { value: "Formulario123" },
+  });
+  fireEvent.change(within(dialogo).getByLabelText("Nueva contraseña"), {
+    target: { value: "NuevaClave123" },
+  });
+  fireEvent.change(within(dialogo).getByLabelText("Confirmar nueva contraseña"), {
+    target: { value: "NuevaClave123" },
+  });
+  fireEvent.click(within(dialogo).getByRole("button", { name: "Guardar contraseña" }));
+
+  // El 423 no expulsa la sesión: sólo explica el límite dentro del diálogo.
+  expect(await within(dialogo).findByRole("alert")).toHaveTextContent(detalle);
+  expect(screen.queryByRole("heading", { name: "Bienvenido de nuevo" })).not.toBeInTheDocument();
+  expect(localStorage.getItem("transporte_token")).toBe("token-de-prueba");
 });
