@@ -101,6 +101,14 @@ no necesitan identificadores).
     verificación que el encargo excluye explícitamente.
 11. **Los 401 de sesión revocada son distinguibles** (`code: "no_autenticado"`), y sólo ése
     dispara la salida automática en el frontend; el 401 de un inicio de sesión fallido no.
+12. **La caché del navegador está acotada a la cuenta.** Las consultas del perfil llevan el
+    identificador del usuario en la clave y cerrar la sesión vacía la caché de React Query: otra
+    cuenta en el mismo navegador no puede ver datos de la anterior. El 401 sólo cierra la sesión
+    si el token que lo produjo sigue siendo el vigente, así una respuesta tardía de una sesión
+    anterior no expulsa a quien acaba de ingresar.
+13. **Cerrar sesión no espera a la red.** El estado local se borra antes de avisar al backend, y
+    el aviso viaja con el token capturado previamente; una respuesta lenta o perdida nunca deja
+    el token en el navegador.
 
 ## 5. Frontend
 
@@ -113,10 +121,15 @@ no necesitan identificadores).
   `PublicLayout`.
 - `frontend/src/components/PublicLayout.tsx`: avatar y nombre enlazados a `/perfil`. El
   indicador de compra pendiente sigue igual y en el mismo lugar.
-- `frontend/src/lib/auth.tsx`: `logout` asíncrono que llama al backend y limpia siempre el estado
-  local; manejo central de la sesión revocada (`SessionExpiredRedirect` + `SessionExpiredNotice`).
+- `frontend/src/lib/auth.tsx`: `logout` asíncrono que cierra primero el estado local y después
+  avisa al backend con el token capturado; limpia siempre, incluso si la respuesta falla o nunca
+  llega. Manejo central de la sesión revocada (`SessionExpiredRedirect` +
+  `SessionExpiredNotice`) que sólo actúa si el token del 401 sigue vigente, y vaciado de la caché
+  de consultas al cerrar sesión.
+- Las claves de caché del perfil, los tiquetes y las sesiones incluyen el identificador de la
+  cuenta, de modo que la caché de un usuario no puede servirse a otro.
 - `frontend/src/lib/api.ts`: `updateMe`, `changePassword`, `getSesiones`, `cerrarOtrasSesiones`,
-  `logout`.
+  `logout`, y el enganche central del 401 con comprobación del token.
 - No se añadieron claves de `localStorage`: siguen siendo `transporte_token` y
   `transporte_usuario`.
 
@@ -171,12 +184,12 @@ Línea base medida en un árbol separado sobre `0a99247` (mismo `pytest -q` comp
 | Medición | Antes (`0a99247`) | Después (`57e5f2f`) |
 |---|---|---|
 | Backend (`pytest -q`) | 538 passed | **566 passed**, 0 fallos, 0 errores |
-| Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **174 passed** (11 archivos) |
+| Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **177 passed** (11 archivos) |
 | `npm run typecheck` | limpio | limpio |
 | `npm run build` | correcto | correcto (`✓ built in 395ms`) |
 | `docker compose --profile api build` | correcto | correcto |
 
-La diferencia de 28 pruebas backend y 9 frontend es exactamente el total de casos nuevos; no se
+La diferencia de 28 pruebas backend y 12 frontend es exactamente el total de casos nuevos; no se
 eliminó ninguna prueba y sólo se reescribió una del frontend cuyo contrato cambió (afirmaba que
 `/perfil` respondía 404).
 
@@ -196,9 +209,20 @@ Pruebas nuevas:
   Google), perfil y campos no editables, bloqueo persistente y su expiración, anti-enumeración,
   cuenta inactiva, y concurrencia real con dos y cuatro hilos más una carrera entre inicio de
   sesión y cambio de contraseña.
-- `frontend/src/test/profile.test.tsx` — 9 casos: acceso anónimo rechazado, edición de nombre,
-  sesión revocada, 401 de ingreso fallido, salida correcta y fallida, listado y cierre de las
-  demás sesiones, estadísticas e historial, modal de contraseña.
+- `frontend/src/test/profile.test.tsx` — 12 casos: acceso anónimo rechazado, edición de nombre,
+  sesión revocada, 401 de ingreso fallido, salida correcta, fallida y sin respuesta del backend,
+  listado y cierre de las demás sesiones, estadísticas e historial, modal de contraseña, caché
+  acotada por cuenta vaciada al salir, y 401 tardío que no cierra un ingreso nuevo.
+
+## 9.2 Revisión independiente
+
+Revisión nativa de Gentle AI sobre el rango `a1a9e6e..HEAD`, con lentes de riesgo, resiliencia y
+confiabilidad, más un verificador dirigido sobre la corrección. Encontró tres defectos críticos
+reales en el frontend de esta rama —caché de consultas compartida entre cuentas y 401 sin
+comprobación del token vigente— todos corregidos en `bdfe0d6`, con tres pruebas de regresión que
+fallan sin el arreglo y pasan con él. El ciclo se cerró **aprobado** y la autoridad quedó quemada.
+El segundo hallazgo informativo (una salida lenta dejaba el token en el navegador) quedó resuelto
+por la misma corrección, porque ahora el estado local se borra antes de hablar con el backend.
 
 Las pruebas de concurrencia no usan `asyncio.gather` dentro del mismo bucle: el verificador de
 bcrypt bloquea el hilo, así que dos peticiones del mismo proceso nunca compiten por la fila.
