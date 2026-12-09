@@ -351,4 +351,19 @@ los helpers de sesión y una lista `usuarios` eliminada) y una aserción de migr
 `SELECT * FROM usuario` (0007 añade dos columnas al final). Corregidas en `57e5f2f` conservando
 la intención de cada prueba.
 
+**L8** — Revisión nativa independiente sobre `a1a9e6e..HEAD` con lentes de riesgo, resiliencia y
+confiabilidad: encontró tres defectos críticos introducidos por esta rama en el frontend —caché de
+React Query compartida entre cuentas, caché no vaciada al cerrar sesión y un 401 sin comprobar si
+el token seguía vigente—. Corregidos en `bdfe0d6` con tres pruebas de regresión que se verificaron
+rojas sin el arreglo (3 failed / 9 passed) y verdes con él. El validador dirigido aceptó la
+corrección, el ciclo se cerró **aprobado** y la autoridad quedó quemada.
+
+**L9** — Verificación independiente con `gentle-ai-verify`: sin bloqueadores, 566 pruebas backend
+y 177 frontend verdes por su cuenta, y seis advertencias. Se aplicaron las que no cambian
+comportamiento: aserción del `password_hash` en la cuenta Google, valores por defecto de las
+columnas nuevas de 0007, un caso nuevo de cuenta desactivada con sesión vigente, eliminación de
+`get_active_session` (código muerto) y corrección de la frase de la documentación sobre el tiempo
+de respuesta. Se dejan como limitación documentada el vaciado del mapa anti-enumeración al llenarse
+y el conteo de intentos por contraseña sobre cuentas de Google.
+
 
