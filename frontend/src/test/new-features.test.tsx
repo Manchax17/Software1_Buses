@@ -455,14 +455,16 @@ it("no anuncia tipos de servicio en los resultados y conserva el filtro de horar
   expect(screen.queryByText(/Ejecutivo|bus cama/i)).not.toBeInTheDocument();
 });
 
-it("no ofrece un perfil de seguridad a una sesión activa", async () => {
+it("expone el perfil de la cuenta sin el perfil de seguridad descartado", async () => {
   const home = renderRoute("/", "CLIENTE");
   expect(await screen.findByRole("heading", { name: "Tu próximo destino empieza aquí" })).toBeVisible();
-  const profileLink = screen.queryByRole("link", { name: "Mi perfil" });
+  // Etapa 4 del perfil: el encabezado enlaza el perfil real de la cuenta.
+  const profileLink = screen.getByRole("link", { name: "Mi perfil: Ana Prueba" });
+  expect(profileLink).toHaveAttribute("href", "/perfil");
   home.unmount();
   renderRoute("/perfil", "CLIENTE");
-  expect(await screen.findByRole("heading", { name: "Página no encontrada" })).toBeVisible();
-  expect(profileLink).toBeNull();
+  expect(await screen.findByRole("heading", { name: "Mi perfil" })).toBeVisible();
+  // El perfil de seguridad de la rama original sigue fuera del contrato.
   expect(requests("/api/v1/usuarios/me/seguridad")).toHaveLength(0);
   expect(localStorage.getItem("transporte_token")).toBe("sesion-previa");
 });

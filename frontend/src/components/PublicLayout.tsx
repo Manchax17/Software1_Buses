@@ -60,17 +60,24 @@ export function PublicLayout() {
             {user ? (
               <>
                 <PendingPurchaseIndicator />
-                <span className="flex items-center gap-2 text-sm font-medium text-navy-900">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface text-sm font-bold text-navy-900">
+                <Link
+                  to="/perfil"
+                  className="flex items-center gap-2 rounded-md px-1 py-1 text-sm font-medium text-navy-900 transition hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-700"
+                  aria-label={`Mi perfil: ${user.nombre}`}
+                >
+                  <span
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-surface text-sm font-bold text-navy-900"
+                    aria-hidden="true"
+                  >
                     {user.nombre.charAt(0).toUpperCase()}
                   </span>
                   <span className="max-w-[130px] truncate">{user.nombre}</span>
-                </span>
+                </Link>
                 <button
                   type="button"
                   className="btn-ghost"
                   onClick={() => {
-                    logout();
+                    void logout();
                     navigate("/");
                   }}
                 >
@@ -114,12 +121,13 @@ export function PublicLayout() {
                 Viajes
               </NavLink>
               {user && (
-                <NavLink
-                  to="/mis-tiquetes"
-                  className={navClass}
-                  onClick={closeMobile}
-                >
+                <NavLink to="/mis-tiquetes" className={navClass} onClick={closeMobile}>
                   Mis tiquetes
+                </NavLink>
+              )}
+              {user && (
+                <NavLink to="/perfil" className={navClass} onClick={closeMobile}>
+                  Mi perfil
                 </NavLink>
               )}
               {isAdmin && (
@@ -143,7 +151,7 @@ export function PublicLayout() {
                   type="button"
                   className="btn-secondary w-full"
                   onClick={() => {
-                    logout();
+                    void logout();
                     closeMobile();
                     navigate("/");
                   }}

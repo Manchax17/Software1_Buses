@@ -5,6 +5,7 @@ import { AdminLayout } from "./components/AdminLayout";
 import { AuthLayout } from "./components/AuthLayout";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PublicLayout } from "./components/PublicLayout";
+import { SessionExpiredNotice, SessionExpiredRedirect } from "./lib/auth";
 
 const AdminIncidentsPage = lazy(() =>
   import("./pages/AdminIncidentsPage").then((module) => ({
@@ -52,6 +53,11 @@ const PurchaseResultPage = lazy(() =>
     default: module.PurchaseResultPage,
   })),
 );
+const ProfilePage = lazy(() =>
+  import("./pages/ProfilePage").then((module) => ({
+    default: module.ProfilePage,
+  })),
+);
 const RecoverPage = lazy(() =>
   import("./pages/RecoverPage").then((module) => ({
     default: module.RecoverPage,
@@ -91,6 +97,7 @@ function RouteFallback() {
 export function App() {
   return (
     <Suspense fallback={<RouteFallback />}>
+      <SessionExpiredRedirect />
       <Routes>
         <Route element={<PublicLayout />}>
           <Route index element={<HomePage />} />
@@ -102,13 +109,22 @@ export function App() {
             <Route path="compra/resultado" element={<PurchaseResultPage />} />
             <Route path="compra/resultado/:idCompra" element={<PurchaseResultPage />} />
             <Route path="mis-tiquetes" element={<MyTicketsPage />} />
+            <Route path="perfil" element={<ProfilePage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
         <Route element={<AuthLayout />}>
-          <Route path="ingresar" element={<LoginPage />} />
+          <Route
+            path="ingresar"
+            element={
+              <>
+                <SessionExpiredNotice />
+                <LoginPage />
+              </>
+            }
+          />
           <Route path="registro" element={<RegisterPage />} />
           <Route path="recuperar" element={<RecoverPage />} />
         </Route>
