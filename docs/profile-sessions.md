@@ -194,9 +194,17 @@ endpoint actual (ver §7).
    fallidas de la contraseña actual, la cuenta queda quince minutos sin poder cambiar la
    contraseña desde el perfil (423), pero **entrar, cerrar sesiones y restablecer por recuperación
    siguen funcionando**. Es deliberado: comparte los valores del bloqueo de ingreso pero no el
-   contador, así que un error de tipeo en el perfil no deja a nadie fuera de su cuenta, y quien
-   tenga una sesión válida sólo puede causar una molestia acotada, con salida por recuperación y
-   con vencimiento propio. No se añadió captcha ni límite por IP.
+   contador, así que un error de tipeo en el perfil no deja a nadie fuera de su cuenta.
+
+   El límite es **de la cuenta, no de la sesión**. Eso es lo que impide eludirlo rotando sesiones
+   —el contador sobrevive a cualquier sesión nueva—, pero también implica que quien tenga un token
+   válido puede provocar el bloqueo con cinco intentos equivocados. El impacto está acotado a
+   propósito: caduca solo, no toca el ingreso ni la revocación, y el dueño conserva dos salidas que
+   no exigen la contraseña —`POST /usuarios/sesiones/cerrar-otras` (expulsa la sesión ajena) y la
+   recuperación por correo, que limpia ambos contadores—. Un contador por sesión habría reducido
+   esa molestia a cambio de permitir cinco intentos por cada sesión comprometida; se eligió el
+   contador de cuenta para no debilitar la protección contra el sondeo de contraseñas. No se añadió
+   captcha ni límite por IP.
 
 ## 8. Fuera de alcance (recomendación separada)
 
@@ -266,7 +274,8 @@ refutador del proveedor.
 Tras el segundo ciclo quedó abierta una advertencia informativa (R1-001): el cambio de contraseña
 no limitaba los intentos con la contraseña actual. Se resolvió como trabajo posterior,
 con contador persistente propio y seis pruebas nuevas (§4.4 y §7.7), y esa resolución se sometió a su
-propio ciclo de revisión.
+propio ciclo de revisión, que la aprobó en el primer pase. Los dos avisos que dejó —el límite es de
+la cuenta y no de la sesión, con su mitigación— quedan recogidos en §7.7.
 
 Las pruebas de concurrencia no usan `asyncio.gather` dentro del mismo bucle: el verificador de
 bcrypt bloquea el hilo, así que dos peticiones del mismo proceso nunca compiten por la fila.
