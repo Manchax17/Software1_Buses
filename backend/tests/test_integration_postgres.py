@@ -20,7 +20,7 @@ from sqlalchemy import CheckConstraint
 from helpers import BACKEND_DIR, PostgresContainer, run_alembic
 from usuarios.models import Usuario
 
-TABLAS = 22
+TABLAS = 23  # incluye 'sesion' (0007_sesiones_y_bloqueo)
 
 
 REVISION_0002 = "0002_contratos_equipo"

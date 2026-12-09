@@ -7,6 +7,7 @@ from compartido.models import Base
 TABLAS_ESPERADAS = {
     "usuario",
     "token_recuperacion",
+    "sesion",
     "ciudad",
     "ruta",
     "bus",
@@ -30,9 +31,9 @@ TABLAS_ESPERADAS = {
 }
 
 
-def test_se_registran_las_22_tablas() -> None:
+def test_se_registran_las_23_tablas() -> None:
     assert set(Base.metadata.tables) == TABLAS_ESPERADAS
-    assert len(TABLAS_ESPERADAS) == 22
+    assert len(TABLAS_ESPERADAS) == 23
 
 
 def test_todos_los_modulos_importan() -> None:

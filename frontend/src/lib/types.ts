@@ -43,6 +43,19 @@ export interface Usuario {
   estado: EstadoGeneral;
 }
 
+// GET /api/usuarios/sesiones no expone identificadores: `creada_en` es la
+// clave estable de cada elemento de la lista.
+export interface Sesion {
+  creada_en: string;
+  fecha_expiracion: string;
+  actual: boolean;
+}
+
+// Resultado de POST /api/usuarios/sesiones/cerrar-otras.
+export interface SesionesCerradas {
+  cerradas: number;
+}
+
 export interface GoogleChallenge {
   client_id: string;
   nonce: string;

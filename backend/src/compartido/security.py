@@ -23,13 +23,21 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
-def create_access_token(subject: str, expires_minutes: int | None = None) -> str:
+def create_access_token(
+    subject: str, *, session_id: str, expires_minutes: int | None = None
+) -> str:
+    """Firma un JWT que identifica al usuario (``sub``) y su sesión persistente (``sid``).
+
+    ``sid`` es obligatorio: la vigencia de la firma ya no basta para autenticar, y un
+    token sin sesión asociada se rechaza (ver ``compartido.auth``).
+    """
     now = datetime.now(UTC)
     expire = now + timedelta(
         minutes=expires_minutes if expires_minutes is not None else settings.jwt_expiration_minutes
     )
     payload: dict[str, Any] = {
         "sub": subject,
+        "sid": session_id,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }

@@ -21,7 +21,6 @@ from sqlalchemy.pool import NullPool
 from cancelaciones import service as cancelaciones
 from compartido import utils
 from compartido.database import get_session
-from compartido.security import create_access_token
 from despacho import repository as despacho
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje
 from main import app
@@ -30,6 +29,10 @@ from pagos.models import TransaccionPago
 from usuarios.models import Usuario
 from ventas import service as ventas
 from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
+
+# Los helpers de sesión se importan aquí: el fixture ``fleet`` los usa en tiempo de
+# recolección y el fixture del contenedor los importa aparte para no tocar Docker antes.
+from helpers import cabecera_de_sesion, sesion_de_prueba  # noqa: E402
 
 pytestmark = pytest.mark.integration
 TARIFA = "42750.35"
@@ -121,11 +124,13 @@ async def fleet(db, now):
                  for i, role in enumerate(("CLIENTE", "CLIENTE", "ADMINISTRADOR"))]
         session.add_all([origin, destination, coach, driver, *users])
         await session.flush()
+        sesiones = [sesion_de_prueba(usuario.id_usuario) for usuario in users]
+        session.add_all(sesiones)
         routes = [Ruta(id_origen=a.id_ciudad, id_destino=b.id_ciudad, distancia_km=100,
                        duracion_estimada_min=60, tarifa_base=Decimal(TARIFA))
                   for a, b in ((origin, destination), (destination, origin))]
         session.add_all(routes)
-    headers = [{"Authorization": f"Bearer {create_access_token(str(user.id_usuario))}"} for user in users]
+    headers = [cabecera_de_sesion(sesion) for sesion in sesiones]
 
     async def trip(departure=None, *, state="PROGRAMADO", reverse=False):
         departure = departure if departure is not None else now + timedelta(days=3)

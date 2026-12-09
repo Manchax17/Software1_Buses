@@ -25,7 +25,7 @@ from compartido.config import Settings, settings
 from helpers import PostgresContainer
 from main import app
 from usuarios import recovery_limits, service
-from usuarios.models import TokenRecuperacion, Usuario
+from usuarios.models import Sesion, TokenRecuperacion, Usuario
 from usuarios.router import get_recovery_session_factory
 
 pytestmark = pytest.mark.integration
@@ -161,14 +161,15 @@ async def store(pg_url, monkeypatch):
 
     monkeypatch.setitem(app.dependency_overrides, get_recovery_session_factory, lambda: open_issuance_session)
     try:
-        tables = [Usuario.__table__, TokenRecuperacion.__table__]
+        tables = [Usuario.__table__, TokenRecuperacion.__table__, Sesion.__table__]
         async with engine.begin() as conn:
             await conn.run_sync(Usuario.metadata.create_all, tables=tables)
         db.statements.clear()
         yield db
     finally:
         async with engine.begin() as conn:
-            await conn.run_sync(Usuario.metadata.drop_all, tables=[TokenRecuperacion.__table__, Usuario.__table__])
+            await conn.run_sync(Usuario.metadata.drop_all, tables=[
+                Sesion.__table__, TokenRecuperacion.__table__, Usuario.__table__])
         await engine.dispose()
 
 

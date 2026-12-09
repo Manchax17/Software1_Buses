@@ -21,7 +21,7 @@ from compartido.config import Settings, settings
 from compartido.database import get_session
 from main import app
 from usuarios import recovery_mail
-from usuarios.models import TokenRecuperacion, Usuario
+from usuarios.models import Sesion, TokenRecuperacion, Usuario
 from usuarios.router import get_recovery_session_factory
 
 GOOGLE = "/api/usuarios/google"
@@ -45,6 +45,8 @@ def engine():
     for cls in (Usuario, TokenRecuperacion):
         table = cls.__table__.to_metadata(metadata)
         next(iter(table.primary_key.columns)).type = Integer()
+    # ``sesion`` usa un id en texto (el ``sid`` del JWT): se copia tal cual.
+    Sesion.__table__.to_metadata(metadata)
     metadata.create_all(engine)
     try:
         yield engine
@@ -55,6 +57,11 @@ def engine():
 def _bind_session_mock(session, db):
     for method in ("get", "execute", "add", "flush", "refresh", "commit", "rollback"):
         getattr(session, method).side_effect = getattr(db, method)
+
+
+def usuarios_agregados(session) -> list[Usuario]:
+    """Altas de cuenta pedidas a la sesión (las filas de ``Sesion`` no cuentan)."""
+    return [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], Usuario)]
 
 
 @pytest.fixture
@@ -195,7 +202,7 @@ async def test_cookie_is_required_and_verified_before_contacting_google(http, pr
     elif cookie_case == "expired":
         client.cookies.set(cookie.key, cookie.value)
     elif cookie_case == "app-session":
-        client.cookies.set(cookie.key, security.create_access_token("1"))
+        client.cookies.set(cookie.key, security.create_access_token("1", session_id="sesion-de-prueba"))
     future = time() + 301 if cookie_case == "expired" else time()
     with patch("time.time", return_value=future):
         response = await client.post(LOGIN, json={"credential": credential})
@@ -265,15 +272,17 @@ async def test_creates_customer_and_returns_same_account_by_sub_not_email(http, 
     assert created.headers["cache-control"] == "no-store"
     assert SimpleCookie(created.headers["set-cookie"])[cookie.key]["max-age"] == "0"
     assert_response(await client.post(LOGIN, json={"credential": credential}), 401, BAD_CHALLENGE)
-    session.add.assert_called_once()
-    session.commit.assert_awaited_once()
+    assert len(usuarios_agregados(session)) == 1
+    # Alta de la cuenta y apertura de su sesión persistente son dos confirmaciones.
+    assert session.commit.await_count == 2
     response = await client.get("/api/usuarios/yo", headers={"Authorization": f"Bearer {body['access_token']}"})
     assert_response(response, 200, body["usuario"])
 
     returning = await google_login(client, sign, iss="accounts.google.com", email="otro@example.com", email_verified=False)
     assert assert_token(returning, name="Cliente Simulado", email=email)["usuario"] == body["usuario"]
-    session.add.assert_called_once()
-    session.commit.assert_awaited_once()
+    # Volver a entrar no crea otra cuenta, pero sí abre una sesión nueva (claim ``sid``).
+    assert len(usuarios_agregados(session)) == 1
+    session.commit.assert_awaited()
     fetch.assert_called_once()
 
 
@@ -334,12 +343,16 @@ async def test_concurrent_provision_does_not_duplicate_or_link(http, provider, s
     else:
         assert_response(response, 409, COLLISION)
     if winner_visible:
-        session.add.assert_not_called()
+        assert usuarios_agregados(session) == []
         session.rollback.assert_not_awaited()
     else:
-        session.add.assert_called_once()
+        assert len(usuarios_agregados(session)) == 1
         session.rollback.assert_awaited_once()
-    session.commit.assert_not_awaited()
+    if same_identity:
+        # La sesión ganadora termina autenticada: se abre su sesión persistente.
+        session.commit.assert_awaited_once()
+    else:
+        session.commit.assert_not_awaited()
 
 
 @pytest.fixture

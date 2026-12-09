@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
@@ -15,21 +16,25 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import Message, Receive, Scope, Send
 
 from compartido import database
-from compartido.auth import CurrentUser
+from compartido.auth import CurrentAuth, CurrentUser
 from compartido.config import settings
 from compartido.database import get_session
 from compartido.exceptions import DatabaseUnavailableError
 from compartido.schemas import MessageResponse
 from usuarios import google_identity, recovery_limits, recovery_mail, service
 from usuarios.schemas import (
+    CambiarContrasenaRequest,
     GoogleChallengeResponse,
     GoogleLoginRequest,
     RecuperarRequest,
     RestablecerRequest,
+    SesionOut,
+    SesionesCerradasOut,
     TokenResponse,
     UsuarioCreate,
     UsuarioLogin,
     UsuarioOut,
+    UsuarioUpdate,
 )
 
 logger = logging.getLogger(__name__)
@@ -140,6 +145,89 @@ async def ingresar(
 @legacy_router.get("/yo", response_model=UsuarioOut, summary="Datos del usuario autenticado")
 async def yo(user: CurrentUser) -> UsuarioOut:
     return UsuarioOut.model_validate(user)
+
+
+@legacy_router.patch(
+    "/yo",
+    response_model=UsuarioOut,
+    summary="Actualizar el nombre del propio perfil",
+    description="El correo es de solo lectura en esta iteración; enviarlo se rechaza con 422.",
+    responses={422: {"description": "El nombre no cumple las reglas o se envió otro campo."}},
+)
+async def actualizar_yo(
+    data: UsuarioUpdate, user: CurrentUser, session: AsyncSession = Depends(get_session)
+) -> UsuarioOut:
+    actualizado = await service.update_profile(session, user, data)
+    return UsuarioOut.model_validate(actualizado)
+
+
+@legacy_router.post(
+    "/cambiar-contrasena",
+    response_model=MessageResponse,
+    summary="Cambiar la contraseña y cerrar las demás sesiones",
+    description=(
+        "Exige la contraseña actual, rechaza reutilizarla e invalida los tokens de "
+        "recuperación pendientes. Las cuentas de Google no tienen contraseña local."
+    ),
+    responses={
+        400: {"description": "La contraseña actual es incorrecta o la nueva es inválida."},
+        423: {"description": "Demasiados intentos con la contraseña actual."},
+        409: {"description": "La cuenta inicia sesión con Google."},
+    },
+)
+async def cambiar_contrasena(
+    data: CambiarContrasenaRequest,
+    auth: CurrentAuth,
+    session: AsyncSession = Depends(get_session),
+) -> MessageResponse:
+    await service.change_password(
+        session, auth.usuario, data, current_session_id=auth.id_sesion
+    )
+    return MessageResponse(detail="Contraseña actualizada")
+
+
+@legacy_router.post(
+    "/salir",
+    response_model=MessageResponse,
+    summary="Cerrar la sesión actual",
+    description="El token de esta sesión deja de valer aunque su firma siga vigente.",
+)
+async def salir(
+    auth: CurrentAuth, session: AsyncSession = Depends(get_session)
+) -> MessageResponse:
+    await service.logout(session, auth.usuario, auth.id_sesion)
+    return MessageResponse(detail="Sesión cerrada")
+
+
+@legacy_router.get(
+    "/sesiones",
+    response_model=list[SesionOut],
+    summary="Listar las sesiones activas del usuario autenticado",
+)
+async def sesiones(
+    auth: CurrentAuth, session: AsyncSession = Depends(get_session)
+) -> list[SesionOut]:
+    filas = await service.list_sessions(session, auth.usuario, datetime.now(UTC))
+    return [
+        SesionOut(
+            creada_en=fila.creada_en,
+            fecha_expiracion=fila.fecha_expiracion,
+            actual=fila.id_sesion == auth.id_sesion,
+        )
+        for fila in filas
+    ]
+
+
+@legacy_router.post(
+    "/sesiones/cerrar-otras",
+    response_model=SesionesCerradasOut,
+    summary="Cerrar las demás sesiones y conservar la actual",
+)
+async def cerrar_otras(
+    auth: CurrentAuth, session: AsyncSession = Depends(get_session)
+) -> SesionesCerradasOut:
+    cerradas = await service.close_other_sessions(session, auth.usuario, auth.id_sesion)
+    return SesionesCerradasOut(cerradas=cerradas)
 
 
 class RecoveryRoute(APIRoute):
