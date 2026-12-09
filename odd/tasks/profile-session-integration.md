@@ -238,3 +238,117 @@ volumen exclusivo, `.env` de pruebas propio. Nunca `transporte_prod`, nunca recu
 5. Implementar por etapas con un commit por unidad (sección 7), empezando por la etapa 2.
 6. Al terminar: suites completas, `typecheck`, `build`, migraciones, `docker compose build`,
    documento `docs/profile-sessions.md`, revisión independiente. **No** push, merge ni despliegue.
+
+---
+
+## 12. Especificación vigente (`S#`)
+
+Cadenas del encargo, literales:
+
+- **S1** «Validación del identificador de sesión `sid`.»
+- **S2** «Integración de sesiones con autenticación convencional y Google.»
+- **S3** «Revocación efectiva de JWT.»
+- **S4** «Bloqueo persistente y seguro ante concurrencia.»
+- **S5** «Servicios de actualización de perfil y cambio de contraseña.»
+- **S6** «Endpoints y esquemas correspondientes.»
+- **S7** «Integración de `ProfilePage.tsx`.»
+- **S8** «Acceso al perfil desde el encabezado.»
+- **S9** «Historial y estadísticas de viajes.»
+- **S10** «Consulta y cierre de sesiones.»
+- **S11** «Pruebas automatizadas.»
+- **S12** «Verificación visual mediante navegador.»
+- **S13** «Documentación técnica final.»
+- **S14** «Revisión independiente, si está disponible.»
+- **C1** «No permitir que un inicio de sesión concurrente emita una sesión válida utilizando
+  credenciales que acaban de ser invalidadas.»
+- **C2** «Conserva el diseño y las contribuciones útiles de Juan, adaptándolos a la arquitectura
+  actual.»
+- **C3** «Preservar íntegramente Google OAuth, SMTP, Wompi, reservas, compras pendientes,
+  cancelaciones y las demás funcionalidades existentes.»
+- **C4** «No introducir cambios de correo electrónico sin verificación, otro sistema SMTP
+  paralelo ni modificaciones de manifiesto o despacho fuera del alcance.»
+
+## 13. Tareas
+
+| ID | Requisito | Ruta | Estado |
+|---|---|---|---|
+| T1 | Persistencia de sesiones y bloqueo (migración, modelos, repositorio) | inline | hecho `b62364b` |
+| T2 | S1, S3: validar `sid` en cada petición protegida | `compartido/auth.py` | hecho |
+| T3 | S2, S4, S5, S6, S10: servicio y endpoints de sesión, bloqueo, perfil y contraseña | `usuarios/*` | hecho |
+| T4 | S7, S8, S9, S10: perfil en el frontend, acceso desde el encabezado, historial y sesiones | `frontend/src/**` | hecho `23b6efe` |
+| T5 | S11: pruebas backend y frontend | `backend/tests`, `frontend/src/test` | hecho (`57e5f2f` corrige tres suites) |
+| T6 | S12, S13, S14: verificación visual, `docs/profile-sessions.md`, revisión | `docs/` | hecho |
+
+## 14. Registro
+
+**L1** — Encargo recibido (literal): «# Continuación de la integración de perfil y seguridad /
+Continúa el trabajo iniciado en la sesión anterior dentro del siguiente worktree:
+`~/SOFTWARE_BUSES/Software1_Buses-profile-integration` / Rama: `feat/profile-session-integration`. /
+Estado esperado: HEAD `a1a9e6e`, documento de continuidad; implementación inicial `b62364b`; base
+develop `0a99247`; rama original de Juan Sebastián `feat/auth-seguridad`, commit `888a631`. /
+Instrucciones iniciales: comprobar el estado de Git y el worktree; leer íntegramente el documento de
+continuidad; usarlo como especificación principal; no repetir la auditoría ni reimplementar la
+migración, los modelos o el repositorio existentes; verificar brevemente la consistencia de la
+primera etapa. El entorno virtual del backend ya está instalado; las dependencias del frontend
+todavía deben instalarse mediante `npm ci`. Los archivos originales de Juan pueden estar en
+`/tmp/juan/`; si no existen, recuperarlos de `888a631`. Implementación pendiente: validación del
+identificador de sesión `sid`; integración de sesiones con autenticación convencional y Google;
+revocación efectiva de JWT; bloqueo persistente y seguro ante concurrencia; servicios de
+actualización de perfil y cambio de contraseña; endpoints y esquemas correspondientes; integración
+de `ProfilePage.tsx`; acceso al perfil desde el encabezado; historial y estadísticas de viajes;
+consulta y cierre de sesiones; pruebas automatizadas; verificación visual mediante navegador;
+documentación técnica final; revisión independiente, si está disponible. Conserva el diseño y las
+contribuciones útiles de Juan, adaptándolos a la arquitectura actual. Invariantes: preservar
+íntegramente Google OAuth, SMTP, Wompi, reservas, compras pendientes, cancelaciones y las demás
+funcionalidades existentes; no introducir cambios de correo electrónico sin verificación, otro
+sistema SMTP paralelo ni modificaciones de manifiesto o despacho fuera del alcance; prestar
+atención a las condiciones de carrera entre inicio de sesión, bloqueo, cambio de contraseña,
+recuperación y revocación de sesiones; no permitir que un inicio de sesión concurrente emita una
+sesión válida utilizando credenciales que acaban de ser invalidadas. Línea base: 538 backend y 165
+frontend; la ejecución de referencia en este worktree quedó interrumpida. Si se necesita la línea
+base exacta, usar `0a99247` en un entorno separado. Ejecutar las pruebas completas al finalizar,
+incluyendo PostgreSQL real, concurrencia, migraciones, TypeScript, build de Vite y construcción
+Docker. Usar pruebas focalizadas durante el desarrollo. Trabajar de forma autónoma; commits
+pequeños; actualizar el documento cuando sea necesario; delegar lo que no genere conflictos.
+Restricciones: no push; no abrir ni fusionar pull requests; no modificar develop, main ni
+infra/aws-deployment; no usar bases de producción; no desplegar en AWS; no modificar migraciones
+históricas; no exponer secretos; no eliminar cambios existentes para resolver incompatibilidades.»
+
+**L2** — Línea base reproducida en un worktree separado sobre `0a99247`: 538 pruebas backend y 165
+frontend, idénticas a las documentadas. La medición se hizo con `pytest -q` completo y
+`npm test -- --run` sobre un venv y un `npm ci` propios de ese árbol.
+
+**L3** — Etapa 2 y 3 implementadas: `create_access_token` exige `session_id`; `compartido/auth.py`
+valida `sid` contra la fila `sesion` (activa, vigente, del mismo usuario) y rechaza tokens sin
+`sid`; el inicio de sesión bloquea la fila del usuario con `FOR UPDATE` antes de verificar la
+contraseña, y el cambio de contraseña toma el mismo bloqueo, de modo que nunca se emite una sesión
+con una contraseña recién invalidada (C1). El intento fallido se confirma con `commit` antes de
+responder 401 para que el bloqueo sobreviva a un reinicio; el mapa en memoria queda solo para
+correos inexistentes (anti-enumeración, sin escribir filas).
+
+**L4** — Pruebas: `backend/tests/test_profile_sessions.py` (28 casos, PostgreSQL 18 real) cubre
+`sid` ausente/ajeno/vencido/revocado, salida, listado sin identificadores, cierre de las demás,
+cambio de contraseña, tokens de recuperación, cuentas Google, perfil y campos no editables,
+bloqueo persistente y su expiración, anti-enumeración, y concurrencia real con dos y cuatro
+hilos y con cambio de contraseña simultáneo.
+
+**L5** — Etapa 4 delegada a un worker con las superficies de edición acotadas a
+`frontend/src/{pages/ProfilePage.tsx,App.tsx,components/PublicLayout.tsx,lib/{api,types,auth}.ts(x),test/}`.
+Resultado verificado por el orquestador: 174 pruebas, `typecheck` y `build` en verde; el
+indicador de compra pendiente del encabezado quedó intacto y no se añadieron claves de
+`localStorage`.
+
+**L6** — Verificación visual real (S12): Chrome 156 sin interfaz, vía CDP, contra
+`backend/scripts/demo_seed.py` (PostgreSQL descartable) y `npm run dev`. Se creó una cuenta,
+se emitieron tres tiquetes pagados y se abrieron dos sesiones reales. `/perfil` renderizó
+«Cuenta», «Seguridad», «Mi actividad» (con «Importe de tiquetes vigentes») y «Sesiones activas»
+con la marca «Esta sesión», a 1440 y a 390 px; el avatar del encabezado expone
+`aria-label="Mi perfil: …"`. Sin excepciones de JavaScript; el único 503 visto fue un corte
+`ERR_NETWORK_CHANGED` de Chrome, no del backend (su registro no tiene errores).
+
+**L7** — La suite completa del backend destapó dos suites roto por el cambio (import local de
+los helpers de sesión y una lista `usuarios` eliminada) y una aserción de migración que comparaba
+`SELECT * FROM usuario` (0007 añade dos columnas al final). Corregidas en `57e5f2f` conservando
+la intención de cada prueba.
+
+
