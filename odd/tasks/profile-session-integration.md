@@ -367,3 +367,11 @@ de respuesta. Se dejan como limitación documentada el vaciado del mapa anti-enu
 y el conteo de intentos por contraseña sobre cuentas de Google.
 
 
+
+**L10** — Segundo ciclo de revisión sobre el árbol final: encontró que una respuesta tardía de
+edición de perfil podía restaurar la identidad de una sesión cerrada o sobrescribir la de otra
+cuenta. Corregido en `81073f0` con `updateUser` condicionado a que el token siga existiendo y la
+cuenta guardada sea la misma; prueba de regresión roja sin el arreglo. Ciclo cerrado **aprobado**.
+Queda como limitación documentada (§7.7 de `docs/profile-sessions.md`) que `cambiar-contrasena` no
+incremente el contador de intentos fallidos, y el hallazgo sobre el reintento tras expirar el
+bloqueo fue refutado por el proveedor.

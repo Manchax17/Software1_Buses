@@ -170,6 +170,13 @@ endpoint actual (ver §7).
 6. **El bloqueo de la cuenta se sostiene mientras dure la solicitud**: verificar bcrypt con la
    fila bloqueada mantiene el bloqueo unos milisegundos por intento. Es el precio de que C1 se
    cumpla en un despliegue con varios workers.
+7. **`cambiar-contrasena` no aplica el bloqueo por intentos fallidos.** Exige la contraseña actual
+   y responde 400 si no coincide, pero no incrementa `intentos_fallidos` ni bloquea la cuenta.
+   Quien ya tenga una sesión válida puede probar contraseñas por esa vía sin el límite de cinco
+   intentos que protege `/ingresar`. Se deja así a propósito para no bloquear la cuenta por un
+   error de tipeo dentro de una sesión propia y porque la superficie exige un token válido; si se
+   quiere cerrar del todo, el siguiente paso es reutilizar `register_failed_attempt` bajo el mismo
+   bloqueo de fila, con su propia prueba de concurrencia.
 
 ## 8. Fuera de alcance (recomendación separada)
 
@@ -186,12 +193,12 @@ Línea base medida en un árbol separado sobre `0a99247` (mismo `pytest -q` comp
 | Medición | Antes (`0a99247`) | Después (`57e5f2f`) |
 |---|---|---|
 | Backend (`pytest -q`) | 538 passed | **567 passed**, 0 fallos, 0 errores |
-| Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **177 passed** (11 archivos) |
+| Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **178 passed** (11 archivos) |
 | `npm run typecheck` | limpio | limpio |
 | `npm run build` | correcto | correcto (`✓ built in 395ms`) |
 | `docker compose --profile api build` | correcto | correcto |
 
-La diferencia de 29 pruebas backend y 12 frontend es exactamente el total de casos nuevos; no se
+La diferencia de 29 pruebas backend y 13 frontend es exactamente el total de casos nuevos; no se
 eliminó ninguna prueba y sólo se reescribió una del frontend cuyo contrato cambió (afirmaba que
 `/perfil` respondía 404).
 
@@ -211,20 +218,31 @@ Pruebas nuevas:
   Google), perfil y campos no editables, bloqueo persistente y su expiración, anti-enumeración,
   cuenta inactiva, y concurrencia real con dos y cuatro hilos más una carrera entre inicio de
   sesión y cambio de contraseña.
-- `frontend/src/test/profile.test.tsx` — 12 casos: acceso anónimo rechazado, edición de nombre,
+- `frontend/src/test/profile.test.tsx` — 13 casos: acceso anónimo rechazado, edición de nombre,
   sesión revocada, 401 de ingreso fallido, salida correcta, fallida y sin respuesta del backend,
   listado y cierre de las demás sesiones, estadísticas e historial, modal de contraseña, caché
-  acotada por cuenta vaciada al salir, y 401 tardío que no cierra un ingreso nuevo.
+  acotada por cuenta vaciada al salir, 401 tardío que no cierra un ingreso nuevo, y edición tardía
+  que no revive una sesión cerrada.
 
 ## 9.2 Revisión independiente
 
-Revisión nativa de Gentle AI sobre el rango `a1a9e6e..HEAD`, con lentes de riesgo, resiliencia y
-confiabilidad, más un verificador dirigido sobre la corrección. Encontró tres defectos críticos
-reales en el frontend de esta rama —caché de consultas compartida entre cuentas y 401 sin
-comprobación del token vigente— todos corregidos en `bdfe0d6`, con tres pruebas de regresión que
-fallan sin el arreglo y pasan con él. El ciclo se cerró **aprobado** y la autoridad quedó quemada.
-El segundo hallazgo informativo (una salida lenta dejaba el token en el navegador) quedó resuelto
-por la misma corrección, porque ahora el estado local se borra antes de hablar con el backend.
+Dos ciclos de revisión nativa de Gentle AI sobre `a1a9e6e..HEAD`, con lentes de riesgo,
+resiliencia y confiabilidad, más un verificador dirigido por corrección. El primero encontró tres
+defectos críticos reales en el frontend —caché de consultas compartida entre cuentas y 401 sin
+comprobación del token vigente— corregidos en `bdfe0d6`. El segundo, ya sobre el árbol final,
+encontró uno más: una respuesta tardía de edición de perfil podía resucitar la sesión cerrada o
+sobrescribir la identidad de otra cuenta, corregido en `81073f0`. Cada corrección llevó su prueba
+de regresión, verificada roja sin el arreglo. Ambos ciclos cerraron **aprobados** y su autoridad
+quedó quemada.
+
+Además se ejecutó `gentle-ai-verify` como verificador independiente sobre `a1a9e6ed..b0adda9`:
+sin bloqueadores, 566 pruebas backend y 177 frontend verdes por su cuenta (además de sus propias
+sondas sobre `sid`, concurrencia y bloqueo), y seis advertencias; las que no cambian comportamiento
+se aplicaron en `c90b323`. La advertencia sobre el contador en `cambiar-contrasena` queda como
+limitación documentada (§7.7) y la de reintento tras expirar el bloqueo fue **refutada** por el
+refutador del proveedor.
+
+El candidato aprobado es `81073f0`. Los commits posteriores son exclusivamente de documentación.
 
 Las pruebas de concurrencia no usan `asyncio.gather` dentro del mismo bucle: el verificador de
 bcrypt bloquea el hilo, así que dos peticiones del mismo proceso nunca compiten por la fila.
