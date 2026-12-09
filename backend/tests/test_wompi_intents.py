@@ -59,6 +59,8 @@ def test_upgrade_preserva_usuario_y_registra_tablas_wompi(monkeypatch, tmp_path)
             # Las migraciones posteriores sólo pueden añadir columnas al final
             # (0007 añade las de bloqueo): los valores ya existentes no cambian.
             assert [fila[: len(before[0])] for fila in despues] == before
+            # Y las columnas nuevas traen su valor por defecto, sin tocar las previas.
+            assert despues[0][len(before[0]):] == (0, None)
             assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == cabeza_de_migraciones()
             tables = {row[0] for row in conn.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"

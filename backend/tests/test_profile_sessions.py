@@ -432,7 +432,27 @@ async def test_cuenta_google_no_recibe_contrasena_local(api, entorno):
         "detail": "Esta cuenta inicia sesión con Google. Usa la recuperación de contraseña "
         "si necesitas acceso con contraseña.",
     }
-    assert (await entorno.usuario(user_id))[2] == 0
+    # Sin clave local no se le asigna una: la cuenta sigue entrando sólo con Google.
+    assert (await entorno.filas(
+        "SELECT password_hash, intentos_fallidos FROM usuario WHERE id_usuario = :id",
+        {"id": user_id},
+    )) == [(None, 0)]
+
+
+async def test_cuenta_inactivada_no_usa_su_sesion_vigente(api, entorno):
+    """Desactivar la cuenta revoca de hecho el JWT aunque la fila ``sesion`` siga activa."""
+    user_id, correo = await entorno.crear()
+    token = await token_valido(api, correo)
+    await entorno.ejecutar(
+        "UPDATE usuario SET estado = 'INACTIVO' WHERE id_usuario = :id", {"id": user_id}
+    )
+
+    respuesta = await api.get(YO, headers=cabecera(token))
+    assert respuesta.status_code == 401
+    assert respuesta.json() == {
+        "code": "no_autenticado",
+        "detail": "Usuario no encontrado o inactivo",
+    }
 
 
 async def test_restablecer_contrasena_cierra_todas_las_sesiones(api, entorno):

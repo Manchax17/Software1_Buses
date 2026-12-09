@@ -84,9 +84,11 @@ no necesitan identificadores).
 4. **Bloqueo persistente y atómico.** El contador se incrementa con la fila bloqueada; nunca con
    un `+= 1` sin bloqueo. El intento fallido se confirma con `commit` **antes** de responder 401,
    porque es el dato que hace que el bloqueo sobreviva a un reinicio del backend.
-5. **Anti-enumeración.** Una cuenta inexistente recibe la misma respuesta y el mismo tiempo de
-   espera que una contraseña incorrecta, y **no escribe filas**: su bloqueo vive en un mapa en
-   memoria acotado. Las cuentas reales nunca dependen de ese mapa.
+5. **Anti-enumeración.** Una cuenta inexistente recibe la misma respuesta HTTP y el mismo código
+   que una contraseña incorrecta, y **no escribe filas**: su bloqueo vive en un mapa en memoria
+   acotado. Las cuentas reales nunca dependen de ese mapa. La respuesta es idéntica; el tiempo no
+   se iguala artificialmente (la cuenta real paga la verificación de bcrypt y el `commit` del
+   intento), así que una diferencia de latencia sigue siendo observable por un atacante paciente.
 6. **Cuentas de Google.** `google_sub` sigue siendo la identidad, nunca el correo. Una cuenta sin
    `password_hash` no recibe una contraseña local desde el perfil: el cambio responde 409 y
    remite a la recuperación.

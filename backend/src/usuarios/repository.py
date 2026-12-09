@@ -122,12 +122,6 @@ async def purge_dead_sessions(session: AsyncSession, now: datetime) -> int:
     return resultado.rowcount or 0
 
 
-async def get_active_session(session: AsyncSession, session_id: str) -> Sesion | None:
-    return await session.scalar(
-        select(Sesion).where(Sesion.id_sesion == session_id, Sesion.activa.is_(True))
-    )
-
-
 async def get_valid_session(
     session: AsyncSession, session_id: str, user_id: int, now: datetime
 ) -> Sesion | None:
