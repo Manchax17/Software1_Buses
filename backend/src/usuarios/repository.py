@@ -4,13 +4,13 @@ Responsable: Juan Sebastián. Solo consultas; ninguna regla de negocio.
 Ninguna función hace commit: usan flush para no cerrar la transacción.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from usuarios.models import TokenRecuperacion, Usuario
+from usuarios.models import Sesion, TokenRecuperacion, Usuario
 
 
 async def get_user_by_email(session: AsyncSession, correo: str) -> Usuario | None:
@@ -97,3 +97,109 @@ async def invalidate_user_tokens(
         )
         .values(usado=True)
     )
+
+
+# --------------------------------------------------------------------- sesiones
+async def add_session(session: AsyncSession, row: Sesion) -> Sesion:
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def purge_dead_sessions(session: AsyncSession, now: datetime) -> int:
+    """Borrar sesiones ya inservibles (revocadas o vencidas) para no crecer sin límite.
+
+    No se hace en cada petición: sólo al abrir sesión y al listarlas.
+    """
+    resultado = await session.execute(
+        delete(Sesion).where(or_(Sesion.activa.is_(False), Sesion.fecha_expiracion <= now))
+    )
+    return resultado.rowcount or 0
+
+
+async def get_active_session(session: AsyncSession, session_id: str) -> Sesion | None:
+    return await session.scalar(
+        select(Sesion).where(Sesion.id_sesion == session_id, Sesion.activa.is_(True))
+    )
+
+
+async def list_active_sessions(
+    session: AsyncSession, user_id: int, now: datetime
+) -> list[Sesion]:
+    return list(
+        await session.scalars(
+            select(Sesion)
+            .where(
+                Sesion.id_usuario == user_id,
+                Sesion.activa.is_(True),
+                Sesion.fecha_expiracion > now,
+            )
+            .order_by(Sesion.creada_en.desc())
+        )
+    )
+
+
+async def close_session(session: AsyncSession, session_id: str, user_id: int) -> bool:
+    resultado = await session.execute(
+        update(Sesion)
+        .where(
+            Sesion.id_sesion == session_id,
+            Sesion.id_usuario == user_id,
+            Sesion.activa.is_(True),
+        )
+        .values(activa=False)
+    )
+    return bool(resultado.rowcount)
+
+
+async def close_other_sessions(
+    session: AsyncSession, user_id: int, keep_session_id: str | None
+) -> int:
+    condiciones = [Sesion.id_usuario == user_id, Sesion.activa.is_(True)]
+    if keep_session_id:
+        condiciones.append(Sesion.id_sesion != keep_session_id)
+    resultado = await session.execute(
+        update(Sesion).where(*condiciones).values(activa=False)
+    )
+    return resultado.rowcount or 0
+
+
+async def close_user_sessions(session: AsyncSession, user_id: int) -> int:
+    resultado = await session.execute(
+        update(Sesion)
+        .where(Sesion.id_usuario == user_id, Sesion.activa.is_(True))
+        .values(activa=False)
+    )
+    return resultado.rowcount or 0
+
+
+# ------------------------------------------------------- bloqueo persistente
+async def register_failed_attempt(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    intentos_maximos: int,
+    minutos_bloqueo: int,
+    now: datetime,
+) -> tuple[int, datetime | None]:
+    """Incrementar el contador con la fila bloqueada (``FOR UPDATE``).
+
+    Un simple ``user.intentos_fallidos += 1`` pierde actualizaciones cuando dos
+    intentos simultáneos leen el mismo valor: el ``FOR UPDATE`` serializa ambos y el
+    contador nunca queda por debajo de los fallos reales.
+    """
+    user = await session.get(Usuario, user_id, with_for_update=True)
+    if user is None:
+        return 0, None
+    user.intentos_fallidos += 1
+    if user.intentos_fallidos >= intentos_maximos:
+        user.bloqueado_hasta = now + timedelta(minutes=minutos_bloqueo)
+        user.intentos_fallidos = 0
+    await session.flush()
+    return user.intentos_fallidos, user.bloqueado_hasta
+
+
+async def clear_failed_attempts(session: AsyncSession, user: Usuario) -> None:
+    user.intentos_fallidos = 0
+    user.bloqueado_hasta = None
+    await session.flush()

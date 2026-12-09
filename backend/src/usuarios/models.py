@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     String,
     UniqueConstraint,
     func,
@@ -51,7 +52,16 @@ class Usuario(Base):
         server_default=text("'ACTIVO'"),
     )
 
+    # Bloqueo persistente: sobrevive a reinicios del backend (antes era memoria).
+    intentos_fallidos: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     tokens_recuperacion: Mapped[list["TokenRecuperacion"]] = relationship(
+        back_populates="usuario", cascade="all, delete-orphan"
+    )
+    sesiones: Mapped[list["Sesion"]] = relationship(
         back_populates="usuario", cascade="all, delete-orphan"
     )
 
@@ -80,3 +90,31 @@ class TokenRecuperacion(Base):
     )
 
     usuario: Mapped[Usuario] = relationship(back_populates="tokens_recuperacion")
+
+
+class Sesion(Base):
+    """Sesión emitida al iniciar sesión; su id viaja en el claim ``sid`` del JWT."""
+
+    __tablename__ = "sesion"
+    __table_args__ = (
+        Index("idx_sesion_usuario", "id_usuario"),
+        Index("idx_sesion_expiracion", "fecha_expiracion"),
+    )
+
+    id_sesion: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id_usuario: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("usuario.id_usuario", ondelete="CASCADE"),
+        nullable=False,
+    )
+    fecha_expiracion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    activa: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("TRUE")
+    )
+    creada_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    usuario: Mapped[Usuario] = relationship(back_populates="sesiones")
