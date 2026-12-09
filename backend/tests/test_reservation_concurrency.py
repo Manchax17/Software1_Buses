@@ -362,6 +362,7 @@ async def test_compras_historicas_vencidas_cruzadas_no_interbloquean(api, db, fl
         assert not any("deadlock detected" in respuesta.text for respuesta in respuestas)
         creadas = [body(respuesta, 201)["id_compra"] for respuesta in respuestas]
 
+        usuarios = [sesion.id_usuario for sesion in sesiones]
         for usuario, historica, creada in zip(usuarios, historicas, creadas, strict=True):
             # Una sola compra activa por usuario y la histórica ya no lo está.
             assert await compras_de(db, usuario) == [

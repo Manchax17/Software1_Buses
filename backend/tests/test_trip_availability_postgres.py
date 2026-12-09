@@ -30,6 +30,10 @@ from usuarios.models import Usuario
 from ventas import service as ventas
 from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
 
+# Los helpers de sesión se importan aquí: el fixture ``fleet`` los usa en tiempo de
+# recolección y el fixture del contenedor los importa aparte para no tocar Docker antes.
+from helpers import cabecera_de_sesion, sesion_de_prueba  # noqa: E402
+
 pytestmark = pytest.mark.integration
 TARIFA = "42750.35"
 ADMIN_URL = "/api/admin/viajes"
@@ -48,7 +52,7 @@ def postgres18(tmp_path_factory):
         env.setenv("DOCKER_HOST", local)
         env.setenv("DOCKER_CONFIG", str(tmp_path_factory.mktemp("trip-docker-config")))
         env.setenv("TESTCONTAINERS_HOST_OVERRIDE", "127.0.0.1")
-        from helpers import BACKEND_DIR, PostgresContainer, cabecera_de_sesion, sesion_de_prueba
+        from helpers import BACKEND_DIR, PostgresContainer
 
         container = PostgresContainer(
             "postgres:18-alpine", username=identity, password=uuid4().hex,
