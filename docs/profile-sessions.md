@@ -185,19 +185,19 @@ Línea base medida en un árbol separado sobre `0a99247` (mismo `pytest -q` comp
 
 | Medición | Antes (`0a99247`) | Después (`57e5f2f`) |
 |---|---|---|
-| Backend (`pytest -q`) | 538 passed | **566 passed**, 0 fallos, 0 errores |
+| Backend (`pytest -q`) | 538 passed | **567 passed**, 0 fallos, 0 errores |
 | Frontend (`npm test -- --run`) | 165 passed (10 archivos) | **177 passed** (11 archivos) |
 | `npm run typecheck` | limpio | limpio |
 | `npm run build` | correcto | correcto (`✓ built in 395ms`) |
 | `docker compose --profile api build` | correcto | correcto |
 
-La diferencia de 28 pruebas backend y 12 frontend es exactamente el total de casos nuevos; no se
+La diferencia de 29 pruebas backend y 12 frontend es exactamente el total de casos nuevos; no se
 eliminó ninguna prueba y sólo se reescribió una del frontend cuyo contrato cambió (afirmaba que
 `/perfil` respondía 404).
 
 ### 9.1 Backend
 
-- Suite completa: `566 passed` en 707 s, con PostgreSQL 18 real por testcontainers en las pruebas
+- Suite completa: `567 passed` en 461 s, con PostgreSQL 18 real por testcontainers en las pruebas
   marcadas `integration` (migraciones, concurrencia, reservas, Wompi, recuperación, semillas).
 - Validación de migraciones: incluida en la suite (`test_integration_postgres.py`), que aplica
   `upgrade head` y `downgrade base` sobre PostgreSQL 18 real.
