@@ -125,6 +125,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateUser = useCallback((nextUser: Usuario) => {
+    // Una respuesta que llega después de cerrar sesión o de cambiar de cuenta no
+    // puede restaurar la identidad anterior ni sobrescribir la nueva.
+    const guardado = readStoredUser();
+    if (!getStoredToken() || guardado?.id_usuario !== nextUser.id_usuario) return;
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
     setUser(nextUser);
   }, []);

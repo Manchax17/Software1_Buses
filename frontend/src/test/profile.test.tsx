@@ -414,3 +414,35 @@ it("cierra la sesión local sin esperar la respuesta del backend", async () => {
   // El aviso al backend sí se envió, con el token capturado antes de limpiar.
   expect(requests("/api/usuarios/salir")).toHaveLength(1);
 });
+
+it("no revive la identidad anterior si la edición termina después de cambiar de cuenta", async () => {
+  renderRoute("/perfil", true);
+
+  const cuenta = await screen.findByRole("region", { name: "Cuenta" });
+  fireEvent.click(within(cuenta).getByRole("button", { name: "Editar" }));
+  fireEvent.change(within(cuenta).getByLabelText("Nombre"), {
+    target: { value: "Ana María Prueba" },
+  });
+
+  // El PATCH queda en vuelo: la respuesta llega tarde, con otra cuenta abierta.
+  let responder!: (respuesta: Response) => void;
+  fetchMock.mockImplementationOnce(
+    () => new Promise<Response>((listo) => {
+      responder = listo;
+    }),
+  );
+  fireEvent.click(within(cuenta).getByRole("button", { name: "Guardar" }));
+
+  const otra = { ...usuario, id_usuario: 99, nombre: "Otra Persona", correo: "otra@example.com" };
+  localStorage.setItem("transporte_token", "token-de-otra-cuenta");
+  localStorage.setItem("transporte_usuario", JSON.stringify(otra));
+
+  // La mutación dispara el fetch en el siguiente tick.
+  await waitFor(() => expect(responder).toBeDefined());
+  responder(response({ ...usuario, nombre: "Ana María Prueba" }));
+
+  expect(await screen.findByText("Nombre actualizado.")).toBeVisible();
+  // La respuesta de la cuenta anterior no puede sobrescribir la sesión vigente.
+  expect(JSON.parse(localStorage.getItem("transporte_usuario") ?? "null")).toEqual(otra);
+  expect(localStorage.getItem("transporte_token")).toBe("token-de-otra-cuenta");
+});
