@@ -25,9 +25,11 @@ TABLAS_ESPERADAS = {
 }
 
 
-def test_se_registran_las_17_tablas() -> None:
-    assert set(Base.metadata.tables) == TABLAS_ESPERADAS
-    assert len(TABLAS_ESPERADAS) == 17
+def test_se_registran_las_tablas_esperadas() -> None:
+    tablas_esperadas = TABLAS_ESPERADAS | {"sesiones"}
+
+    assert set(Base.metadata.tables) == tablas_esperadas
+    assert len(tablas_esperadas) == 18
 
 
 def test_todos_los_modulos_importan() -> None:

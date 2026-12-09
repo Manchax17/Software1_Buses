@@ -98,3 +98,30 @@ async def close_user_sessions(session: AsyncSession, user_id: int) -> None:
 async def purge_expired_sessions(session: AsyncSession, now: datetime) -> None:
     """GestorSesiones.purgarExpiradas: borra sesiones vencidas."""
     await session.execute(delete(Sesion).where(Sesion.fecha_expiracion < now))
+
+
+async def list_active_sessions(
+    session: AsyncSession, user_id: int, now: datetime
+) -> list[Sesion]:
+    """Sesiones activas y no vencidas del usuario, de la más reciente a la más antigua."""
+    result = await session.execute(
+        select(Sesion)
+        .where(
+            Sesion.id_usuario == user_id,
+            Sesion.activa.is_(True),
+            Sesion.fecha_expiracion > now,
+        )
+        .order_by(Sesion.creada_en.desc())
+    )
+    return list(result.scalars().all())
+
+
+async def close_other_sessions(
+    session: AsyncSession, user_id: int, keep_session_id: str | None
+) -> int:
+    """Cierra todas las sesiones activas del usuario excepto la indicada. Devuelve cuántas."""
+    stmt = update(Sesion).where(Sesion.id_usuario == user_id, Sesion.activa.is_(True))
+    if keep_session_id:
+        stmt = stmt.where(Sesion.id_sesion != keep_session_id)
+    result = await session.execute(stmt.values(activa=False))
+    return result.rowcount or 0

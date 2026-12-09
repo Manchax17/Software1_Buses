@@ -32,6 +32,7 @@ from compartido.exceptions import PermissionError as ForbiddenError
 from usuarios import repository
 from usuarios.models import Sesion, TokenRecuperacion, Usuario
 from usuarios.schemas import (
+    CambiarPasswordRequest,
     RecuperarRequest,
     RestablecerRequest,
     UsuarioCreate,
@@ -222,6 +223,52 @@ async def update_profile(
     await session.commit()
     await session.refresh(user)
     return user
+
+
+async def change_password(
+    session: AsyncSession,
+    user: Usuario,
+    current_session_id: str | None,
+    data: CambiarPasswordRequest,
+) -> int:
+    """Cambia la contraseña verificando la actual y cierra las DEMÁS sesiones.
+
+    Devuelve cuántas sesiones se cerraron. La sesión actual sigue abierta."""
+    if not security.verify_password(data.password_actual, user.password_hash):
+        raise DomainError("La contraseña actual es incorrecta.")
+    if data.password_actual == data.password_nueva:
+        raise DomainError("La nueva contraseña debe ser distinta de la actual.")
+    user.password_hash = security.hash_password(data.password_nueva)
+    cerradas = await repository.close_other_sessions(
+        session, user.id_usuario, current_session_id
+    )
+    await session.commit()
+    return cerradas
+
+
+async def list_sessions(
+    session: AsyncSession, user: Usuario, current_session_id: str | None
+) -> list[dict]:
+    sesiones = await repository.list_active_sessions(session, user.id_usuario, _now())
+    return [
+        {
+            "id_sesion": s.id_sesion,
+            "creada_en": s.creada_en,
+            "fecha_expiracion": s.fecha_expiracion,
+            "actual": s.id_sesion == current_session_id,
+        }
+        for s in sesiones
+    ]
+
+
+async def close_other_sessions(
+    session: AsyncSession, user: Usuario, current_session_id: str | None
+) -> int:
+    cerradas = await repository.close_other_sessions(
+        session, user.id_usuario, current_session_id
+    )
+    await session.commit()
+    return cerradas
 
 
 # ------------------------------------------------------------- recuperación

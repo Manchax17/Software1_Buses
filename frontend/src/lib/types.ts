@@ -171,3 +171,36 @@ export interface Cancelacion {
   monto_reembolso: string;
   estado: "PROCESADA" | "RECHAZADA";
 }
+
+export interface SesionActiva {
+  id_sesion: string;
+  creada_en: string;
+  fecha_expiracion: string;
+  actual: boolean;
+}
+
+export interface PasajeroManifiesto {
+  silla: string;
+  nombre: string;
+  documento: string;
+  codigo_tiquete: string;
+  estado: string;
+}
+
+export interface ManifiestoViaje {
+  id_viaje: number;
+  origen: string;
+  destino: string;
+  fecha_hora_salida: string;
+  fecha_hora_llegada: string;
+  estado: string;
+  id_bus: number;
+  placa_bus: string;
+  capacidad: number;
+  id_conductor: number;
+  nombre_conductor: string;
+  vendidos: number;
+  ocupacion: number | null;
+  inconsistencia: string | null;
+  pasajeros: PasajeroManifiesto[];
+}

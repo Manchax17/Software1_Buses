@@ -14,6 +14,8 @@ import type {
   Usuario,
   Viaje,
   ViajeDetalle,
+  SesionActiva,
+  ManifiestoViaje,
 } from "./types";
 
 const API_URL = (import.meta.env.VITE_API_URL ?? "/api").replace(/\/$/, "");
@@ -73,11 +75,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  if (options.auth) {
-    const token = getStoredToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
+  const token = options.auth ? getStoredToken() : null;
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   const response = await fetch(`${API_URL}${path}`, {
@@ -97,6 +98,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok) {
+    if (response.status === 401 && options.auth && token) {
+      setStoredToken(null);
+      sessionStorage.setItem("transporte_sesion_expirada", "1");
+      window.location.replace("/ingresar");
+    }
     const payload = data as { detail?: unknown; message?: unknown; code?: string } | null;
     throw new ApiError(
       response.status,
@@ -175,6 +181,19 @@ export const api = {
   updateMe: (data: { nombre: string }) =>
     request<Usuario>("/usuarios/yo", { method: "PATCH", body: data, auth: true }),
 
+  changePassword: (passwordActual: string, passwordNueva: string) =>
+    request<{ detail: string }>("/usuarios/cambiar-contrasena", {
+      method: "POST",
+      auth: true,
+      body: { password_actual: passwordActual, password_nueva: passwordNueva },
+    }),
+  getSesiones: () => request<SesionActiva[]>("/usuarios/sesiones", { auth: true }),
+  cerrarOtrasSesiones: () =>
+    request<{ detail: string }>("/usuarios/sesiones/cerrar-otras", {
+      method: "POST",
+      auth: true,
+    }),
+
   // Ventas
   createCompra: (data: {
     id_viaje: number;
@@ -233,6 +252,12 @@ export const api = {
 
   // Administración
   adminGetViajes: () => request<Viaje[]>("/admin/viajes", { auth: true }),
+
+  adminGetManifiesto: (viajeId: number) =>
+  request<ManifiestoViaje>(
+    `/admin/viajes/${viajeId}/pasajeros`,
+    { auth: true }
+  ),
   adminCreateCiudad: (data: { nombre: string }) =>
     request<Ciudad>("/admin/ciudades", {
       method: "POST",

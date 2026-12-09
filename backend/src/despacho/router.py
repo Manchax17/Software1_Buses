@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from compartido.auth import AdminUser
 from compartido.database import get_session
 from despacho import service
+from despacho.schemas import ManifiestoOut
 from despacho.schemas import (
     BusCreate,
     BusOut,
@@ -39,7 +40,7 @@ async def rutas(
     session: AsyncSession = Depends(get_session),
 ) -> list[RutaOut]:
     rows = await service.listar_rutas(session, solo_activas)
-    return [RutaOut(**row) for row in rows]
+    return rows
 
 
 @router.get("/buses", response_model=list[BusOut], summary="Listar buses")
@@ -175,3 +176,17 @@ async def cambiar_estado(
     await service.cambiar_estado_viaje(session, viaje_id, data.estado)
     detalle = await service.obtener_viaje(session, viaje_id)
     return ViajeOut(**detalle.model_dump(exclude={"sillas"}))
+
+
+
+@admin_router.get(
+    "/viajes/{viaje_id}/pasajeros",
+    response_model=ManifiestoOut,
+    summary="Consultar manifiesto de pasajeros de un viaje",
+)
+async def admin_obtener_manifiesto(
+    viaje_id: int,
+    _: AdminUser,
+    session: AsyncSession = Depends(get_session),
+) -> ManifiestoOut:
+    return await service.obtener_manifiesto(session, viaje_id)

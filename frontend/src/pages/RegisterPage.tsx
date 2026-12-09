@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { z } from "zod";
+import GoogleButton from "../components/GoogleButton";
 
 import {
   EyeIcon,
@@ -67,6 +68,11 @@ export function RegisterPage() {
       return api.login(data.correo, data.password);
     },
     onSuccess: startSession,
+  });
+
+  const googleMutation = useMutation({
+  mutationFn: (idToken: string) => api.loginGoogle(idToken),
+  onSuccess: startSession,
   });
 
   return (
@@ -188,6 +194,25 @@ export function RegisterPage() {
           {mutation.isPending ? "Creando cuenta…" : "Crear cuenta"}
         </button>
       </form>
+
+       <div className="my-6 flex items-center gap-3">
+  <div className="h-px flex-1 bg-line" />
+  <span className="text-xs text-slate-500">O REGÍSTRATE CON</span>
+  <div className="h-px flex-1 bg-line" />
+</div>
+
+<GoogleButton
+  onCredential={(idToken) => googleMutation.mutate(idToken)}
+/>
+
+  {googleMutation.isError && (
+  <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
+    {googleMutation.error instanceof Error
+      ? googleMutation.error.message
+      : "No fue posible registrarse con Google"}
+  </p>
+    )}
+
 
       <p className="mt-5 text-xs leading-relaxed text-slate-500">
         La aceptación de términos y condiciones no forma parte de esta entrega;

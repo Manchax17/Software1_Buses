@@ -2,14 +2,16 @@
 
 Responsable: Raúl Duván. Completar los TODO sin cambiar los contratos públicos.
 """
-
 from datetime import datetime
 
+from sqlalchemy import select
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cancelaciones.models import Cancelacion
 from compartido.exceptions import PendingFeatureError
-from despacho.models import SillaBus
-from ventas.models import Compra, ReservaSilla
+from despacho.models import Ciudad, Ruta, SillaBus, Viaje
+from ventas.models import Compra, Pasajero, ReservaSilla, Tiquete
 
 _PENDING_DETAIL = "Funcionalidad pendiente: ventas."
 
@@ -43,8 +45,42 @@ async def expirar_reservas_vencidas(
 async def get_tiquetes_usuario(
     session: AsyncSession, user_id: int
 ) -> list[tuple]:
-    """TODO: Consultar tiquetes propios con datos del viaje y su cancelación opcional."""
-    raise PendingFeatureError(_PENDING_DETAIL)
+    """Consultar tiquetes propios con datos del viaje y su cancelación opcional."""
+
+    origen = aliased(Ciudad)
+    destino = aliased(Ciudad)
+
+    stmt = (
+        select(
+            Tiquete,
+            Pasajero.nombre.label("nombre_pasajero"),
+            Pasajero.documento.label("documento_pasajero"),
+            SillaBus.numero.label("numero_silla"),
+            origen.nombre.label("origen"),
+            destino.nombre.label("destino"),
+            Viaje.fecha_hora_salida,
+            Viaje.fecha_hora_llegada,
+            Cancelacion.fecha_hora.label("fecha_cancelacion"),
+            Cancelacion.porcentaje_reembolso,
+            Cancelacion.monto_reembolso,
+        )
+        .join(Compra, Tiquete.id_compra == Compra.id_compra)
+        .join(Pasajero, Tiquete.id_pasajero == Pasajero.id_pasajero)
+        .join(SillaBus, Tiquete.id_silla == SillaBus.id_silla)
+        .join(Viaje, Tiquete.id_viaje == Viaje.id_viaje)
+        .join(Ruta, Viaje.id_ruta == Ruta.id_ruta)
+        .join(origen, Ruta.id_origen == origen.id_ciudad)
+        .join(destino, Ruta.id_destino == destino.id_ciudad)
+        .outerjoin(
+            Cancelacion,
+            Tiquete.id_tiquete == Cancelacion.id_tiquete,
+        )
+        .where(Compra.id_usuario == user_id)
+        .order_by(Tiquete.emitido_en.desc())
+    )
+
+    result = await session.execute(stmt)
+    return list(result.all())
 
 
 async def get_tiquete(

@@ -1,5 +1,7 @@
 """Esquemas Pydantic del subsistema de usuarios."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from compartido.enums import EstadoGeneral, RolUsuario
@@ -32,6 +34,20 @@ class UsuarioUpdate(BaseModel):
     """Campos editables del perfil (PATCH: todos opcionales)."""
 
     nombre: str | None = Field(default=None, min_length=2, max_length=120)
+
+
+class CambiarPasswordRequest(BaseModel):
+    password_actual: str = Field(min_length=1, max_length=72)
+    password_nueva: str = Field(min_length=8, max_length=72)
+
+
+class SesionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id_sesion: str
+    creada_en: datetime
+    fecha_expiracion: datetime
+    actual: bool = False
 
 
 class GoogleLoginRequest(BaseModel):

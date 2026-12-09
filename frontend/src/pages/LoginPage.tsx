@@ -24,6 +24,16 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
+  const [sessionExpired] = useState(() => {
+  const expired =
+      sessionStorage.getItem("transporte_sesion_expirada") === "1";
+
+    if (expired) {
+      sessionStorage.removeItem("transporte_sesion_expirada");
+    }
+
+    return expired;
+  });
   const from = (location.state as { from?: string } | null)?.from ?? "/";
 
   const {
@@ -58,6 +68,16 @@ export function LoginPage() {
       <p className="mt-2 text-base text-slate-600">
         Ingresa tus credenciales para continuar.
       </p>
+
+        {sessionExpired && (
+        <p
+          className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800"
+          role="alert"
+        >
+          Tu sesión ha expirado por motivos de seguridad. Por favor, inicia
+          sesión nuevamente para continuar.
+        </p>
+      )}
 
       {user && (
         <p className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">

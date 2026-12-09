@@ -134,3 +134,30 @@ class ViajeDetalleOut(ViajeOut):
 
 class EstadoViajeUpdate(BaseModel):
     estado: EstadoViaje
+
+
+
+class PasajeroManifiesto(BaseModel):
+    silla: str
+    nombre: str
+    documento: str
+    codigo_tiquete: str
+    estado: str
+
+
+class ManifiestoOut(BaseModel):
+    id_viaje: int
+    origen: str
+    destino: str
+    fecha_hora_salida: datetime
+    fecha_hora_llegada: datetime
+    estado: str
+    id_bus: int
+    placa_bus: str
+    capacidad: int
+    id_conductor: int
+    nombre_conductor: str
+    vendidos: int
+    ocupacion: float | None
+    inconsistencia: str | None
+    pasajeros: list[PasajeroManifiesto]

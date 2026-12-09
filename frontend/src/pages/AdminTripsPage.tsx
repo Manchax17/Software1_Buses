@@ -75,11 +75,18 @@ export function AdminTripsPage() {
   const [search, setSearch] = useState("");
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
+  const [selectedManifestId, setSelectedManifestId] = useState<number | null>(null);
 
   const viajesQuery = useQuery({
     queryKey: ["admin-viajes"],
     queryFn: () => api.adminGetViajes(),
   });
+  const manifiestoQuery = useQuery({
+    queryKey: ["admin-manifiesto", selectedManifestId],
+    queryFn: () => api.adminGetManifiesto(selectedManifestId!),
+    enabled: selectedManifestId !== null,
+  });
+
   const rutasQuery = useQuery({
     queryKey: ["rutas"],
     queryFn: () => api.getRutas(),
@@ -490,33 +497,202 @@ export function AdminTripsPage() {
                     <StatusBadge estado={viaje.estado} />
                   </td>
                   <td className="table-cell">
-                    <label className="sr-only" htmlFor={`estado-${viaje.id_viaje}`}>
-                      Cambiar estado del viaje {viaje.id_viaje}
-                    </label>
-                    <select
-                      id={`estado-${viaje.id_viaje}`}
-                      className="rounded-md border border-line bg-white px-2 py-1.5 text-xs font-semibold text-navy-900"
-                      value={viaje.estado}
-                      disabled={statusMutation.isPending}
-                      onChange={(event) =>
-                        statusMutation.mutate({
-                          id: viaje.id_viaje,
-                          estado: event.target.value as EstadoViaje,
-                        })
-                      }
-                    >
-                      {ESTADOS.map((estado) => (
-                        <option key={estado} value={estado}>
-                          {estado.replaceAll("_", " ")}
-                        </option>
-                      ))}
-                    </select>
+                    
+<div className="flex flex-wrap items-center gap-2">
+  <button
+    type="button"
+    className="btn-secondary whitespace-nowrap text-xs"
+    onClick={() => setSelectedManifestId(viaje.id_viaje)}
+  >
+    Ver pasajeros
+  </button>
+
+  <div>
+    <label
+      className="sr-only"
+      htmlFor={`estado-${viaje.id_viaje}`}
+    >
+      Cambiar estado del viaje {viaje.id_viaje}
+    </label>
+    <select
+      id={`estado-${viaje.id_viaje}`}
+      className="rounded-md border border-line bg-white px-2 py-1.5 text-xs font-semibold text-navy-900"
+      value={viaje.estado}
+      disabled={statusMutation.isPending}
+      onChange={(event) =>
+        statusMutation.mutate({
+          id: viaje.id_viaje,
+          estado: event.target.value as EstadoViaje,
+        })
+      }
+    >
+      {ESTADOS.map((estado) => (
+        <option key={estado} value={estado}>
+          {estado.replaceAll("_", " ")}
+        </option>
+      ))}
+    </select>
+  </div>
+</div>
+
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        
+        {selectedManifestId !== null && (
+          <section className="mt-6 rounded-xl border border-line bg-white p-5">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-bold text-navy-900">
+                Manifiesto de pasajeros
+              </h2>
+
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setSelectedManifestId(null)}
+              >
+                Cerrar manifiesto
+              </button>
+            </div>
+
+            {manifiestoQuery.isLoading && (
+              <LoadingState message="Consultando pasajeros..." />
+            )}
+
+            {manifiestoQuery.isError && (
+              <ErrorState
+                message={
+                  manifiestoQuery.error instanceof Error
+                    ? manifiestoQuery.error.message
+                    : "No fue posible consultar el manifiesto"
+                }
+              />
+            )}
+
+            {manifiestoQuery.data && (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-slate-500">Ruta</p>
+                    <p className="font-semibold text-navy-900">
+                      {manifiestoQuery.data.origen} → {manifiestoQuery.data.destino}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Salida</p>
+                    <p className="font-semibold">
+                      {formatDateTime(manifiestoQuery.data.fecha_hora_salida)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Llegada</p>
+                    <p className="font-semibold">
+                      {formatDateTime(manifiestoQuery.data.fecha_hora_llegada)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Bus / Placa</p>
+                    <p className="font-semibold">
+                      {manifiestoQuery.data.placa_bus}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Conductor</p>
+                    <p className="font-semibold">
+                      {manifiestoQuery.data.nombre_conductor}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Estado</p>
+                    <p className="font-semibold">
+                      {manifiestoQuery.data.estado}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg bg-surface p-4">
+                    <p className="text-sm text-slate-500">Capacidad</p>
+                    <p className="text-2xl font-bold">
+                      {manifiestoQuery.data.capacidad}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-surface p-4">
+                    <p className="text-sm text-slate-500">Tiquetes vendidos</p>
+                    <p className="text-2xl font-bold">
+                      {manifiestoQuery.data.vendidos}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-surface p-4">
+                    <p className="text-sm text-slate-500">Ocupación</p>
+                    <p className="text-2xl font-bold">
+                      {manifiestoQuery.data.ocupacion !== null
+                        ? `${manifiestoQuery.data.ocupacion}%`
+                        : "No disponible"}
+                    </p>
+                  </div>
+                </div>
+
+                {manifiestoQuery.data.inconsistencia && (
+                  <p className="mt-3 text-sm text-amber-700">
+                    {manifiestoQuery.data.inconsistencia}
+                  </p>
+                )}
+
+                <h3 className="mb-3 mt-6 font-bold text-navy-900">
+                  Lista de pasajeros
+                </h3>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[650px] border-collapse">
+                    <thead>
+                      <tr>
+                        <th className="table-head px-4 py-3">Silla</th>
+                        <th className="table-head px-4 py-3">Pasajero</th>
+                        <th className="table-head px-4 py-3">Documento</th>
+                        <th className="table-head px-4 py-3">Código tiquete</th>
+                        <th className="table-head px-4 py-3">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {manifiestoQuery.data.pasajeros.map((pasajero, index) => (
+                        <tr key={`${pasajero.codigo_tiquete}-${index}`}>
+                          <td className="table-cell">{pasajero.silla}</td>
+                          <td className="table-cell font-medium">
+                            {pasajero.nombre}
+                          </td>
+                          <td className="table-cell">{pasajero.documento}</td>
+                          <td className="table-cell">
+                            {pasajero.codigo_tiquete}
+                          </td>
+                          <td className="table-cell">{pasajero.estado}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {manifiestoQuery.data.pasajeros.length === 0 && (
+                    <p className="py-5 text-center text-sm text-slate-500">
+                      Este viaje todavía no tiene pasajeros vendidos.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
 
         <p className="mt-3 border-t border-line pt-3 text-xs text-slate-500">
           Mostrando {filtered.length} de {viajesQuery.data?.length ?? 0} viajes.

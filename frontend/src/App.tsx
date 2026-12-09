@@ -55,6 +55,11 @@ const TripDetailPage = lazy(() =>
 const TripsPage = lazy(() =>
   import("./pages/TripsPage").then((module) => ({ default: module.TripsPage })),
 );
+const ProfilePage = lazy(() =>
+  import("./pages/ProfilePage").then((module) => ({
+    default: module.ProfilePage,
+  })),
+);
 
 function RouteFallback() {
   return (
@@ -85,6 +90,7 @@ export function App() {
           <Route element={<ProtectedRoute />}>
             <Route path="compra" element={<PurchasePage />} />
             <Route path="mis-tiquetes" element={<MyTicketsPage />} />
+            <Route path="perfil" element={<ProfilePage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

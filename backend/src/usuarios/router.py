@@ -12,9 +12,11 @@ from compartido.schemas import MessageResponse
 from usuarios import service
 from usuarios.mailer import send_recovery_email
 from usuarios.schemas import (
+    CambiarPasswordRequest,
     GoogleLoginRequest,
     RecuperarRequest,
     RestablecerRequest,
+    SesionOut,
     TokenResponse,
     UsuarioCreate,
     UsuarioLogin,
@@ -93,6 +95,49 @@ async def actualizar_yo(
 ) -> UsuarioOut:
     updated = await service.update_profile(session, user, data)
     return UsuarioOut.model_validate(updated)
+
+
+@legacy_router.post(
+    "/cambiar-contrasena",
+    response_model=MessageResponse,
+    summary="Cambiar la contraseña (pide la actual; cierra las demás sesiones)",
+)
+async def cambiar_contrasena(
+    data: CambiarPasswordRequest,
+    payload: TokenPayload,
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> MessageResponse:
+    await service.change_password(session, user, payload.get("sid"), data)
+    return MessageResponse(detail="Contraseña actualizada")
+
+
+@legacy_router.get(
+    "/sesiones",
+    response_model=list[SesionOut],
+    summary="Sesiones activas del usuario",
+)
+async def sesiones(
+    payload: TokenPayload,
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> list[SesionOut]:
+    items = await service.list_sessions(session, user, payload.get("sid"))
+    return [SesionOut(**item) for item in items]
+
+
+@legacy_router.post(
+    "/sesiones/cerrar-otras",
+    response_model=MessageResponse,
+    summary="Cerrar todas las sesiones excepto la actual",
+)
+async def cerrar_otras_sesiones(
+    payload: TokenPayload,
+    user: CurrentUser,
+    session: AsyncSession = Depends(get_session),
+) -> MessageResponse:
+    cerradas = await service.close_other_sessions(session, user, payload.get("sid"))
+    return MessageResponse(detail=f"Sesiones cerradas: {cerradas}")
 
 
 @legacy_router.post(
