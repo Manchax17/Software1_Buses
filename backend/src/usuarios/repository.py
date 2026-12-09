@@ -46,15 +46,20 @@ async def add_recovery_token(
     return token
 
 
-async def lock_recovery_user_by_email(session: AsyncSession, correo: str) -> Usuario | None:
-    return await _lock_recovery_user(session, func.lower(Usuario.correo) == correo)
+async def lock_user_by_email(session: AsyncSession, correo: str) -> Usuario | None:
+    return await _lock_user(session, func.lower(Usuario.correo) == correo)
 
 
-async def lock_recovery_user_by_id(session: AsyncSession, user_id: int) -> Usuario | None:
-    return await _lock_recovery_user(session, Usuario.id_usuario == user_id)
+async def lock_user_by_id(session: AsyncSession, user_id: int) -> Usuario | None:
+    return await _lock_user(session, Usuario.id_usuario == user_id)
 
 
-async def _lock_recovery_user(session: AsyncSession, condition: ColumnElement[bool]) -> Usuario | None:
+async def _lock_user(session: AsyncSession, condition: ColumnElement[bool]) -> Usuario | None:
+    """Leer el usuario con la fila bloqueada (``FOR UPDATE``) hasta el fin de la transacción.
+
+    ``populate_existing`` evita devolver una copia obsoleta de la identidad ya cargada
+    en la sesión: sin él se leería el valor anterior a un cambio concurrente.
+    """
     result = await session.execute(
         select(Usuario).where(condition).with_for_update().execution_options(populate_existing=True)
     )
@@ -123,6 +128,20 @@ async def get_active_session(session: AsyncSession, session_id: str) -> Sesion |
     )
 
 
+async def get_valid_session(
+    session: AsyncSession, session_id: str, user_id: int, now: datetime
+) -> Sesion | None:
+    """Sesión vigente del usuario indicado; ``None`` si no existe, se revocó o venció."""
+    return await session.scalar(
+        select(Sesion).where(
+            Sesion.id_sesion == session_id,
+            Sesion.id_usuario == user_id,
+            Sesion.activa.is_(True),
+            Sesion.fecha_expiracion > now,
+        )
+    )
+
+
 async def list_active_sessions(
     session: AsyncSession, user_id: int, now: datetime
 ) -> list[Sesion]:
@@ -176,21 +195,19 @@ async def close_user_sessions(session: AsyncSession, user_id: int) -> int:
 # ------------------------------------------------------- bloqueo persistente
 async def register_failed_attempt(
     session: AsyncSession,
-    user_id: int,
+    user: Usuario,
     *,
     intentos_maximos: int,
     minutos_bloqueo: int,
     now: datetime,
 ) -> tuple[int, datetime | None]:
-    """Incrementar el contador con la fila bloqueada (``FOR UPDATE``).
+    """Incrementar el contador del usuario bloqueado por el llamador con ``FOR UPDATE``.
 
-    Un simple ``user.intentos_fallidos += 1`` pierde actualizaciones cuando dos
-    intentos simultáneos leen el mismo valor: el ``FOR UPDATE`` serializa ambos y el
-    contador nunca queda por debajo de los fallos reales.
+    Un simple ``user.intentos_fallidos += 1`` sin bloqueo pierde actualizaciones cuando
+    dos intentos simultáneos leen el mismo valor. El llamador debe haber obtenido
+    ``user`` con ``lock_user_by_*`` para que la lectura y la escritura sean una sola
+    sección crítica serializada por PostgreSQL.
     """
-    user = await session.get(Usuario, user_id, with_for_update=True)
-    if user is None:
-        return 0, None
     user.intentos_fallidos += 1
     if user.intentos_fallidos >= intentos_maximos:
         user.bloqueado_hasta = now + timedelta(minutes=minutos_bloqueo)

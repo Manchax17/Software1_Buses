@@ -22,7 +22,7 @@ import pytest
 from sqlalchemy import event, func, or_, select, update
 
 from compartido.enums import EstadoCompra, EstadoPago, EstadoReserva, MetodoPago, RolUsuario
-from compartido.security import create_access_token
+from helpers import cabecera_de_sesion, sesion_de_prueba
 from usuarios.models import Usuario
 from despacho.models import Viaje
 from pagos import repository as pagos_repository
@@ -330,9 +330,10 @@ async def test_compras_historicas_vencidas_cruzadas_no_interbloquean(api, db, fl
                         password_hash="fixture", rol=RolUsuario.CLIENTE),
             )
             session.add_all([uno, dos])
-        usuarios = [uno.id_usuario, dos.id_usuario]
-        cabeceras = [{"Authorization": f"Bearer {create_access_token(str(usuario))}"}
-                     for usuario in usuarios]
+            await session.flush()
+            sesiones = [sesion_de_prueba(uno.id_usuario), sesion_de_prueba(dos.id_usuario)]
+            session.add_all(sesiones)
+        cabeceras = [cabecera_de_sesion(sesion) for sesion in sesiones]
         viaje_uno = await fleet.trip(now + timedelta(days=3 + 2 * iteracion))
         viaje_dos = await fleet.trip(now + timedelta(days=4 + 2 * iteracion))
 

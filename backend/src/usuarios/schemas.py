@@ -1,6 +1,8 @@
 """Esquemas Pydantic del subsistema de usuarios."""
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from compartido.enums import EstadoGeneral, RolUsuario
 
@@ -45,6 +47,45 @@ class TokenResponse(BaseModel):
 
 class RecuperarRequest(BaseModel):
     correo: str = Field(min_length=3, max_length=180)
+
+
+class UsuarioUpdate(BaseModel):
+    """Campos editables del propio perfil.
+
+    ``extra="forbid"`` impide la asignación masiva: enviar ``correo``, ``rol`` o
+    ``estado`` se rechaza con 422 en lugar de ignorarse en silencio.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str = Field(min_length=2, max_length=120)
+
+    @field_validator("nombre")
+    @classmethod
+    def _sin_espacios_sobrantes(cls, value: str) -> str:
+        limpio = value.strip()
+        if len(limpio) < 2:
+            raise ValueError("El nombre debe tener entre 2 y 120 caracteres.")
+        return limpio
+
+
+class CambiarContrasenaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password_actual: str = Field(min_length=1, max_length=72)
+    password_nueva: str = Field(min_length=8, max_length=72)
+
+
+class SesionOut(BaseModel):
+    """Sesión activa del propio usuario, sin exponer el identificador que viaja en el JWT."""
+
+    creada_en: datetime
+    fecha_expiracion: datetime
+    actual: bool
+
+
+class SesionesCerradasOut(BaseModel):
+    cerradas: int
 
 
 class RestablecerRequest(BaseModel):

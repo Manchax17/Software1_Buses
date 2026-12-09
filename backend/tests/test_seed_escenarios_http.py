@@ -4,15 +4,19 @@ import asyncio
 import json
 import sys
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 
 async def comprobar(data):
+    from uuid import uuid4
+
     from httpx import ASGITransport, AsyncClient
 
-    from compartido.database import dispose_engine
+    from compartido.database import SessionFactory, dispose_engine
     from compartido.security import create_access_token
     from main import app
+    from usuarios.models import Sesion
 
     manifest = data["manifiesto"]
     cases = manifest["escenarios"]
@@ -32,7 +36,18 @@ async def comprobar(data):
                                  json={"correo": correo, "password": data["password"]})
             assert body["usuario"]["correo"] == correo
             logins[actor] = {"Authorization": "Bearer " + body["access_token"]}
-        admin = {"Authorization": "Bearer " + create_access_token(str(data["id_admin"]))}
+        # El administrador no se crea por la API: se siembra su sesión para poder
+        # firmar un token con ``sid`` real, igual que haría un inicio de sesión.
+        sesion_admin = Sesion(
+            id_sesion=str(uuid4()),
+            id_usuario=data["id_admin"],
+            fecha_expiracion=datetime.now(UTC) + timedelta(hours=1),
+        )
+        async with SessionFactory() as seeding:
+            seeding.add(sesion_admin)
+            await seeding.commit()
+        admin = {"Authorization": "Bearer " + create_access_token(
+            str(data["id_admin"]), session_id=sesion_admin.id_sesion)}
         publico = {trip["id_viaje"]: trip["sillas_disponibles"] for trip in await request("GET", "viajes", 200)}
         administracion = {trip["id_viaje"]: trip for trip in await request("GET", "admin/viajes", 200, headers=admin)}
         for key in "ABCDEFGHIJKLMN":

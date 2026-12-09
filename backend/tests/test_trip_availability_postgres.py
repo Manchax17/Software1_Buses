@@ -21,7 +21,6 @@ from sqlalchemy.pool import NullPool
 from cancelaciones import service as cancelaciones
 from compartido import utils
 from compartido.database import get_session
-from compartido.security import create_access_token
 from despacho import repository as despacho
 from despacho.models import Bus, Ciudad, Conductor, Ruta, SillaBus, Viaje
 from main import app
@@ -49,7 +48,7 @@ def postgres18(tmp_path_factory):
         env.setenv("DOCKER_HOST", local)
         env.setenv("DOCKER_CONFIG", str(tmp_path_factory.mktemp("trip-docker-config")))
         env.setenv("TESTCONTAINERS_HOST_OVERRIDE", "127.0.0.1")
-        from helpers import BACKEND_DIR, PostgresContainer
+        from helpers import BACKEND_DIR, PostgresContainer, cabecera_de_sesion, sesion_de_prueba
 
         container = PostgresContainer(
             "postgres:18-alpine", username=identity, password=uuid4().hex,
@@ -121,11 +120,13 @@ async def fleet(db, now):
                  for i, role in enumerate(("CLIENTE", "CLIENTE", "ADMINISTRADOR"))]
         session.add_all([origin, destination, coach, driver, *users])
         await session.flush()
+        sesiones = [sesion_de_prueba(usuario.id_usuario) for usuario in users]
+        session.add_all(sesiones)
         routes = [Ruta(id_origen=a.id_ciudad, id_destino=b.id_ciudad, distancia_km=100,
                        duracion_estimada_min=60, tarifa_base=Decimal(TARIFA))
                   for a, b in ((origin, destination), (destination, origin))]
         session.add_all(routes)
-    headers = [{"Authorization": f"Bearer {create_access_token(str(user.id_usuario))}"} for user in users]
+    headers = [cabecera_de_sesion(sesion) for sesion in sesiones]
 
     async def trip(departure=None, *, state="PROGRAMADO", reverse=False):
         departure = departure if departure is not None else now + timedelta(days=3)

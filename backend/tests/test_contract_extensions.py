@@ -96,6 +96,7 @@ def test_openapi_no_ofrece_filtro_por_estado_de_ciudad():
 def test_sesion_por_defecto_dura_30_minutos(monkeypatch):
     monkeypatch.delenv("JWT_EXPIRATION_MINUTES", raising=False)
     monkeypatch.setattr("compartido.security.settings", Settings(_env_file=None))
-    claims = decode_access_token(create_access_token("1"))
+    claims = decode_access_token(create_access_token("1", session_id="sesion-de-prueba"))
     assert claims["sub"] == "1"
+    assert claims["sid"] == "sesion-de-prueba"
     assert claims["exp"] - claims["iat"] == 30 * 60
