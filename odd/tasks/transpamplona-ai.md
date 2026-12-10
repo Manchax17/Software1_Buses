@@ -20,7 +20,7 @@ El plan técnico, los contratos y la evidencia de ejecución se enlazan desde ca
 - T2 | S2, S3, S9 | generadores y [conjuntos v1](../../docs/ai/datasets.md) | `feat/ai-experimentation` | verificado | `63c8293`
 - T3 | S3, S4, S9 | [benchmark](../../docs/ai/benchmark.md), [piloto](../../docs/ai/piloto.md) y [línea base](../../docs/ai/linea-base.md) | `feat/ai-experimentation` | verificado: 200 consultas por modelo | `b51ab57`, `3e38496`
 - T4 | S3, S7, S9 | [prototipo de solo lectura](../../docs/ai/verificacion-prototipo.md) con modelo base | `feat/ai-web-prototype` | verificado localmente | `93766da`
-- T5 | S5, S9 | [compatibilidad y entrenamiento](../../docs/ai/especializacion.md), con revisión previa a la corrida prolongada | rama de investigación | resolución estática verificada; instalación/CUDA y entrenamiento pendientes | commit pendiente
+- T5 | S5, S9 | [compatibilidad y entrenamiento](../../docs/ai/especializacion.md), con revisión previa a la corrida prolongada | `feat/ai-training-smoke` | LoRA 0.6B y reanudación verificados; corpus, 1.7B y entrenamiento prolongado pendientes | `1c304a5`
 - T6 | S6, S9 | inferencia y exportación, sin despliegue | rama de inferencia | pendiente | commit pendiente
 - T7 | S7–S9 | accesibilidad y voz, con evaluación explícita | rama web | pendiente | commit pendiente
 
@@ -260,4 +260,6 @@ Presentar evidencia verificable de cada fase completada y explicar las decisione
 
 **L5 — T5:** Resolución estática para Python 3.12/Linux x86-64 con Torch cu128 comprobada, sin instalar la pila ni entrenar. Se usa índice explícito sólo para Torch para no resolver otras dependencias contra versiones antiguas del repositorio CUDA.
 
-**L6 — T3:** Línea base de desarrollo: 600 inferencias GPU caliente con `optimized` y razonamiento apagado; 33/200 (0.6B), 0/200 (1.7B) y 77/200 (4B) exactas. 1.7B omitió `fecha` en 157/162 salidas semánticamente válidas. Los tres fallaron todas las aclaraciones, las consultas de política y la familia formal. Evidencia cruda y desglose archivados; el holdout no se evaluó y no se eligió un modelo.
+**L6 — T3:** Línea base de desarrollo `d35cae4`: 600 inferencias GPU caliente con `optimized` y razonamiento apagado; 33/200 (0.6B), 0/200 (1.7B) y 77/200 (4B) exactas. 1.7B omitió `fecha` en 157/162 salidas semánticamente válidas. Los tres fallaron todas las aclaraciones, las consultas de política y la familia formal. Evidencia cruda y desglose archivados; el holdout no se evaluó y no se eligió un modelo.
+
+**L7 — T5:** `1c304a5` verifica un smoke LoRA de Qwen3-0.6B: pasos 1–2 y reanudación en 3, pérdidas finitas, pico reservado por PyTorch 3836 MiB, tres adaptadores distintos y 10 pruebas offline. Contenedor Python 3.12.16 con CUDA 12.8, sin red durante entrenamiento. Bitsandbytes NF4 pasó un microchequeo CUDA; no se probó 1.7B, no se midió mejora y no se inició entrenamiento prolongado. Próximo punto de revisión: corpus, protocolo y presupuesto antes de la corrida larga.
