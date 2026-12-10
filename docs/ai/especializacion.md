@@ -1,6 +1,6 @@
 # Antes del entrenamiento: pila candidata y criterios del smoke
 
-**Resolución comprobada, ejecución CUDA no comprobada.** `uv pip compile` resolvió wheels para Python 3.12 y Linux x86-64, sin instalar nada: `torch==2.8.0+cu128`, `transformers==4.56.2`, `peft==0.17.1`, `trl==0.23.1`, `bitsandbytes==0.48.2`, `nvidia-cuda-runtime-cu12==12.8.90`. Es una pila candidata para un ambiente aislado, no una recomendación para cambiar el Python de CachyOS o CUDA Toolkit 13.5. Una resolución exitosa no demuestra que las bibliotecas importen ni que el entrenamiento funcione.
+**Resolución e inicialización del driver comprobadas; entrenamiento con PyTorch no comprobado.** `uv pip compile` resolvió wheels para Python 3.12 y Linux x86-64, sin instalar nada: `torch==2.8.0+cu128`, `transformers==4.56.2`, `peft==0.17.1`, `trl==0.23.1`, `bitsandbytes==0.48.2`, `nvidia-cuda-runtime-cu12==12.8.90`. Es una pila candidata para un ambiente aislado, no una recomendación para cambiar el Python de CachyOS o CUDA Toolkit 13.5. Una resolución exitosa no demuestra que las bibliotecas importen ni que el entrenamiento funcione. En `python:3.12-slim`, lanzado sin red, con `--gpus all` y sin descargar imágenes, `cuInit` y `cuDeviceGetCount` confirmaron una GPU visible (Python 3.12.16, API del driver CUDA 13.5). Esta prueba no carga PyTorch, bitsandbytes ni pesos.
 
 ## Reproducir la resolución
 

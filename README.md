@@ -24,7 +24,7 @@ El archivo [`CODEOWNERS`](CODEOWNERS) de la raíz define quién revisa las modif
 
 ## Experimentación de IA
 
-Esta rama no activa IA en el portal. Para reproducir el trabajo local, empezá por el [plan técnico](docs/ai/plan.md), los [datasets v1](docs/ai/datasets.md) y el [benchmark de Ollama](docs/ai/benchmark.md). El [piloto](docs/ai/piloto.md) registra los resultados reales. El prototipo de sólo lectura vive aparte en `feat/ai-web-prototype`; consultá su [verificación](docs/ai/verificacion-prototipo.md) antes de abrirlo.
+Esta rama no activa IA en el portal. Para reproducir el trabajo local, empezá por el [plan técnico](docs/ai/plan.md), los [datasets v1](docs/ai/datasets.md) y el [benchmark de Ollama](docs/ai/benchmark.md). El [piloto](docs/ai/piloto.md) y la [línea base de 600 consultas](docs/ai/linea-base.md) registran los resultados reales. El prototipo de sólo lectura vive aparte en `feat/ai-web-prototype`; consultá su [verificación](docs/ai/verificacion-prototipo.md) antes de abrirlo.
 
 ## Scripts
 

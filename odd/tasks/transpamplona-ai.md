@@ -18,7 +18,7 @@ El plan técnico, los contratos y la evidencia de ejecución se enlazan desde ca
 
 - T1 | S1, S3, S9 | mapa, [plan](../../docs/ai/plan.md) y contrato compartido | `feat/ai-experimentation` | verificado | `0b04627`
 - T2 | S2, S3, S9 | generadores y [conjuntos v1](../../docs/ai/datasets.md) | `feat/ai-experimentation` | verificado | `63c8293`
-- T3 | S3, S4, S9 | [benchmark](../../docs/ai/benchmark.md) y [piloto](../../docs/ai/piloto.md) | `feat/ai-experimentation` | piloto verificado; línea base de 200 consultas por modelo en curso | `b51ab57`, `3e38496`
+- T3 | S3, S4, S9 | [benchmark](../../docs/ai/benchmark.md), [piloto](../../docs/ai/piloto.md) y [línea base](../../docs/ai/linea-base.md) | `feat/ai-experimentation` | verificado: 200 consultas por modelo | `b51ab57`, `3e38496`
 - T4 | S3, S7, S9 | [prototipo de solo lectura](../../docs/ai/verificacion-prototipo.md) con modelo base | `feat/ai-web-prototype` | verificado localmente | `93766da`
 - T5 | S5, S9 | [compatibilidad y entrenamiento](../../docs/ai/especializacion.md), con revisión previa a la corrida prolongada | rama de investigación | resolución estática verificada; instalación/CUDA y entrenamiento pendientes | commit pendiente
 - T6 | S6, S9 | inferencia y exportación, sin despliegue | rama de inferencia | pendiente | commit pendiente
@@ -259,3 +259,5 @@ Presentar evidencia verificable de cada fase completada y explicar las decisione
 **L4 — T4:** `93766da` mantiene el asistente fuera del portal por defecto. 181 pruebas frontend, typecheck y build; 364 pruebas backend sin integración. El smoke ASGI con el modelo local y PostgreSQL 18 descartable contrastó las ocho filas del asistente con la búsqueda pública. Revisión nativa cerrada y verificación independiente de límites sin bloqueadores; alcances, avisos y pruebas no ejecutadas en `docs/ai/verificacion-prototipo.md`.
 
 **L5 — T5:** Resolución estática para Python 3.12/Linux x86-64 con Torch cu128 comprobada, sin instalar la pila ni entrenar. Se usa índice explícito sólo para Torch para no resolver otras dependencias contra versiones antiguas del repositorio CUDA.
+
+**L6 — T3:** Línea base de desarrollo: 600 inferencias GPU caliente con `optimized` y razonamiento apagado; 33/200 (0.6B), 0/200 (1.7B) y 77/200 (4B) exactas. 1.7B omitió `fecha` en 157/162 salidas semánticamente válidas. Los tres fallaron todas las aclaraciones, las consultas de política y la familia formal. Evidencia cruda y desglose archivados; el holdout no se evaluó y no se eligió un modelo.

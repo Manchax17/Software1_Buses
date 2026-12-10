@@ -1,0 +1,41 @@
+{
+  "dataset_sha256": "04368986a50ca6aff0206c7e0bacc7d337f7df6e699b1305edc4b5e99abf3660",
+  "script_sha256": "fe3f282de19d0803990db29c4183b5c2a72157415a513412aa2bd9b66fe6b976",
+  "schema_sha256": "1792ad10c1f26c7267571ae962a8eef8003da932aac32c73d2458c9dfad2aa7e",
+  "cells": [
+    [
+      "qwen3:0.6b",
+      "optimized",
+      "off",
+      "auto",
+      "warm"
+    ],
+    [
+      "qwen3:1.7b",
+      "optimized",
+      "off",
+      "auto",
+      "warm"
+    ],
+    [
+      "qwen3:4b",
+      "optimized",
+      "off",
+      "auto",
+      "warm"
+    ]
+  ],
+  "samples_per_cell": 200,
+  "models": {
+    "qwen3:0.6b": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+    "qwen3:1.7b": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+    "qwen3:4b": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7"
+  },
+  "ollama": "0.30.10",
+  "python": "3.14.10",
+  "port": 11434,
+  "timeout": 30,
+  "max_tokens": 512,
+  "num_ctx": 2048,
+  "seed": 42
+}
