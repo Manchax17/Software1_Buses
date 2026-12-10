@@ -1,0 +1,64 @@
+{
+  "model": "Qwen/Qwen3-0.6B",
+  "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+  "python": "3.12.16",
+  "cuda_runtime": "12.8",
+  "gpu": "NVIDIA RTX 4050 Laptop GPU",
+  "resumed_after_step": 2,
+  "manifest": {
+    "train_sha256": "b09adeb2c3e2f76141bcd9105145071bbbe773d8c749773cc58f06db31c93cf6",
+    "snapshot_sha256": {
+      "config.json": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+      "generation_config.json": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
+      "tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "tokenizer_config.json": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+      "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "model.safetensors": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+    },
+    "smoke_sha256": "bece85b28fdad45f6aa21d205032dee869012de05c06dba38d2d17ad353b9fdc",
+    "benchmark_prompt_sha256": "fe3f282de19d0803990db29c4183b5c2a72157415a513412aa2bd9b66fe6b976",
+    "versions": {
+      "torch": "2.8.0+cu128",
+      "transformers": "4.56.2",
+      "peft": "0.17.1"
+    },
+    "seed": 42,
+    "examples": 16,
+    "max_length": 512,
+    "learning_rate": 0.0002,
+    "adapter": {
+      "r": 8,
+      "lora_alpha": 16,
+      "target_modules": [
+        "q_proj",
+        "v_proj"
+      ]
+    }
+  },
+  "observations": [
+    {
+      "step": 1,
+      "loss": 0.9054941534996033,
+      "tokens": 474,
+      "vram_peak_allocated_mib": 2807.05908203125,
+      "vram_peak_reserved_mib": 2994.0,
+      "adapter_sha256": "5b29942b9320c5351974feefd20d99e6eb4250e267684df251923cd438981b10"
+    },
+    {
+      "step": 2,
+      "loss": 1.0299859046936035,
+      "tokens": 478,
+      "vram_peak_allocated_mib": 2835.15771484375,
+      "vram_peak_reserved_mib": 3836.0,
+      "adapter_sha256": "7ed8376712cb2dceed68af18d131ea3e4901833df7732ce06280e4cffe50ace5"
+    },
+    {
+      "step": 3,
+      "loss": 0.9402005672454834,
+      "tokens": 462,
+      "vram_peak_allocated_mib": 2760.986328125,
+      "vram_peak_reserved_mib": 2954.0,
+      "adapter_sha256": "4372bcecd080983c2c4c7294752b35d2e576362aeef103661bcb490e3ffcc9ca"
+    }
+  ]
+}
