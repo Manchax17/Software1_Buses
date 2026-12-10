@@ -1,0 +1,28 @@
+# Verificación del prototipo local
+
+Candidato `93766da`, rama `feat/ai-web-prototype`, base de contrato `0b04627`. No desplegado ni fusionado. Para abrirlo, usar el worktree de esa rama o un checkout de la rama. Las instrucciones de arranque están en `docs/ai/prototipo.md` **de esa rama**.
+
+| Comprobación | Resultado observado |
+|---|---|
+| `npm test -- --run` | 181 aprobadas (12 archivos), incluidas dos nuevas. |
+| `npm run typecheck`, `npm run build` | Ambos exit 0. |
+| `pytest -q -m 'not integration'` | 364 aprobadas, 215 excluidas. No se ejecutó la suite completa de integración de esta rama. |
+| API ASGI real + Ollama + PostgreSQL 18 descartable, migrada y sembrada | Búsqueda manual `200`, 85 filas. Asistente `200`, 8 filas; IDs, rutas, horas, tarifas y disponibilidad contrastados con el servicio existente. El primer intento inicializó la configuración antes de establecer la URL de prueba; el segundo fijó la URL antes del import y verificó que apuntara a la base descartable. |
+| Verificador independiente | 6 pruebas dirigidas backend, 2 frontend y typecheck; probes ASGI de entradas vacías/excesivas y cuatro salidas de modelo inválidas, sin despacho. No ejecutó Ollama ni PostgreSQL en sus verificaciones y no fijó el hash en su ejecución. |
+| RDD | `review-4ba52b53410eb11a`, aprobado y reconocido; revisión sobre `0b04627..93766da`. |
+
+## Previsión y avisos del proveedor (informativos)
+
+Previsión `tool=gentle_review_capture_group`, `status=blocked`, `outcome=reviewer-model-run-forecast`: `cost_forecast.transport=pi_host_relay`, `cost_forecast.model_runs=4`, `cost_forecast.lenses=[review-risk, review-resilience, review-readability, review-reliability]`. `mutation_performed=false`, `mutation_outcome=none`. `blocker.category=consent`, `blocker.scope=review-step`, `blocker.actor=user`, `blocker.automatic_retry=false`. `blocker.next_step`: resolver el consentimiento o la confirmación de la ejecución del modelo devueltos a través del host, con su vinculación vigente; el diagnóstico no concede consentimiento. El host completó la revisión y el proveedor devolvió el cierre aprobado. No autoriza entrega ni despliegue.
+
+El recibo aprobado sigue vigente. Todos los avisos siguientes son no bloqueantes: no abrieron corrección ni reabren esta revisión. Son trabajo separado; no justifican repetir la revisión del candidato. Texto original de cada revisor:
+
+- **R2-001** — readability, `WARNING`, `frontend/src/lib/assistant.ts:3-15`, `informational`: El contrato de respuesta se duplica a mano entre las interfaces TypeScript AssistantTrip/AssistantResponse y los modelos Pydantic ViajeAsistente/Respuesta. No hay tipo compartido ni comentario que ate ambos; un renombre de campo en el backend compila en el frontend y falla solo en tiempo de ejecución.
+- **R2-002** — readability, `SUGGESTION`, `frontend/src/pages/AssistantPage.tsx:67`, `informational`: Los límites de contrato 500 caracteres y 3 turnos de historial están como números mágicos duplicados en maxLength={500}, slice(-3), max_length=500 y max_length=3 (y repetidos en la documentación). Cambiar un límite exige recordar varios sitios; si el backend baja el historial, la UI puede enviar 3 turnos y recibir 422.
+- **R2-003** — readability, `WARNING`, `backend/src/asistente/router.py:74`, `informational`: La política de cancelación se codifica como una cadena con umbrales y porcentajes (24 h, 90 %, 2 h, 50 %, 0 %) dentro del router, sin constante, servicio fuente ni referencia. Si las reglas de cancelación cambian, la respuesta del asistente queda desactualizada silenciosamente.
+- **R3-001** — reliability, `WARNING`, `backend/src/asistente/router.py:69-85`, `informational`: The endpoint guards only the model call and `validate_intent`; subsequent model-derived lookups and ISO parsing (`faltantes`, `politica`, `fecha`, `desde`, `hasta`) are outside that guard. If the contract admits a well-typed but malformed value, the request returns an unhandled 500 instead of the documented 503, so the assistant failure path is not fully contained.
+- **R3-002** — reliability, `SUGGESTION`, `backend/tests/test_asistente.py:77-83`, `informational`: The new `_generate` Ollama boundary is not exercised: the only failure test monkeypatches `interpret`, so non-200 responses, timeouts, oversized payloads, and malformed nested JSON in the adapter are unproved. Add a focused test at the adapter boundary so those deterministic 503 mappings are protected.
+- **R3-003** — reliability, `SUGGESTION`, `backend/tests/test_asistente.py:66-74`, `informational`: The default-off test imports `main_app` at module import and only later has the fixture set `ASISTENTE_IA_LOCAL`; if the test process already has that flag with a local/test environment, `main_app` includes the assistant router and the 404 assertion fails. The test depends on the shell environment rather than deterministically proving default-off behavior.
+- **R4-001** — resilience, `WARNING`, `backend/src/asistente/router.py:62-63`, `informational`: The new fallback converts every Ollama/validation failure into a generic 503 and suppresses the original exception with `from None`, but does not log it. When the assistant fails locally, the server operator sees only a 503 and cannot distinguish Ollama downtime from a timeout, malformed model output, or schema rejection, delaying diagnosis and recovery.
+
+Pendiente antes de un servicio público: probar el adaptador de red y el límite real de tiempo, unificar reglas de negocio y contrato cliente/servidor, agregar errores observables sin texto de usuario, autenticación entre servicios y validar el flujo con tecnologías asistivas. El smoke no verifica calidad general del modelo ni es una prueba integral de navegador.

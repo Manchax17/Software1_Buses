@@ -18,9 +18,9 @@ El plan técnico, los contratos y la evidencia de ejecución se enlazan desde ca
 
 - T1 | S1, S3, S9 | mapa, [plan](../../docs/ai/plan.md) y contrato compartido | `feat/ai-experimentation` | verificado | `0b04627`
 - T2 | S2, S3, S9 | generadores y [conjuntos v1](../../docs/ai/datasets.md) | `feat/ai-experimentation` | verificado | `63c8293`
-- T3 | S3, S4, S9 | [benchmark](../../docs/ai/benchmark.md) e informe de resultados | `feat/ai-experimentation` | CLI verificada; piloto en ejecución | commit pendiente
-- T4 | S3, S7, S9 | prototipo de solo lectura con modelo base | `feat/ai-web-prototype` (base `0b04627`) | pendiente | commit pendiente
-- T5 | S5, S9 | compatibilidad y entrenamiento, con revisión previa a la corrida prolongada | rama de investigación | pendiente | commit pendiente
+- T3 | S3, S4, S9 | [benchmark](../../docs/ai/benchmark.md) y [piloto](../../docs/ai/piloto.md) | `feat/ai-experimentation` | piloto verificado; línea base de 200 consultas por modelo en curso | `b51ab57`, `3e38496`
+- T4 | S3, S7, S9 | [prototipo de solo lectura](../../docs/ai/verificacion-prototipo.md) con modelo base | `feat/ai-web-prototype` | verificado localmente | `93766da`
+- T5 | S5, S9 | [compatibilidad y entrenamiento](../../docs/ai/especializacion.md), con revisión previa a la corrida prolongada | rama de investigación | resolución estática verificada; instalación/CUDA y entrenamiento pendientes | commit pendiente
 - T6 | S6, S9 | inferencia y exportación, sin despliegue | rama de inferencia | pendiente | commit pendiente
 - T7 | S7–S9 | accesibilidad y voz, con evaluación explícita | rama web | pendiente | commit pendiente
 
@@ -253,3 +253,9 @@ Establecer puntos de revisión antes del entrenamiento prolongado, la selección
 Presentar evidencia verificable de cada fase completada y explicar las decisiones técnicas adoptadas.
 
 **L2 — T1:** Piloto externo inspeccionado y huellas registradas en `docs/ai/plan.md`. Mapa de servicios delegado a un explorador; writer no disponible por autenticación. Contrato implementado inline, RED con importación inexistente y GREEN 3 pruebas. RDD clasificó esta unidad aislada como no debida para revisión nativa.
+
+**L3 — T2/T3:** La semilla 42 regeneró 5000/200/200/200 registros supervisados y 336 viajes operativos, conservando las huellas y separando familias. Se verificó el benchmark con Ollama simulado y una cuadrícula real de 48 mediciones; el primer piloto detectó descarga asíncrona y la prueba de arranque frío reprodujo el problema antes de `3e38496`. Corregido: 24 CPU, 24 GPU; 20 intenciones válidas, 0 exactas en una sola pregunta. Holdout no usado para modelos.
+
+**L4 — T4:** `93766da` mantiene el asistente fuera del portal por defecto. 181 pruebas frontend, typecheck y build; 364 pruebas backend sin integración. El smoke ASGI con el modelo local y PostgreSQL 18 descartable contrastó las ocho filas del asistente con la búsqueda pública. Revisión nativa cerrada y verificación independiente de límites sin bloqueadores; alcances, avisos y pruebas no ejecutadas en `docs/ai/verificacion-prototipo.md`.
+
+**L5 — T5:** Resolución estática para Python 3.12/Linux x86-64 con Torch cu128 comprobada, sin instalar la pila ni entrenar. Se usa índice explícito sólo para Torch para no resolver otras dependencias contra versiones antiguas del repositorio CUDA.

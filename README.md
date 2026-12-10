@@ -22,6 +22,10 @@ El archivo [`CODEOWNERS`](CODEOWNERS) de la raíz define quién revisa las modif
 - [`compose.seed-demo.yml`](compose.seed-demo.yml): PostgreSQL 18 aislado y API opcional para [la demo académica A–P](docs/seed-demo.md), sin usar la base ni el `.env` de desarrollo.
 - `backend/scripts/`: lanzadores y semillas descritos en **Scripts**.
 
+## Experimentación de IA
+
+Esta rama no activa IA en el portal. Para reproducir el trabajo local, empezá por el [plan técnico](docs/ai/plan.md), los [datasets v1](docs/ai/datasets.md) y el [benchmark de Ollama](docs/ai/benchmark.md). El [piloto](docs/ai/piloto.md) registra los resultados reales. El prototipo de sólo lectura vive aparte en `feat/ai-web-prototype`; consultá su [verificación](docs/ai/verificacion-prototipo.md) antes de abrirlo.
+
 ## Scripts
 
 Para `seed_prod.py` y `seed_escenarios.py`, seguí la [guía de la demo aislada y del bootstrap mínimo](docs/seed-demo.md). No los ejecutes con la configuración de la semilla anterior.
