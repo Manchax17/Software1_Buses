@@ -17,8 +17,8 @@ El plan técnico, los contratos y la evidencia de ejecución se enlazan desde ca
 ## Tasks
 
 - T1 | S1, S3, S9 | mapa, [plan](../../docs/ai/plan.md) y contrato compartido | `feat/ai-experimentation` | verificado | `0b04627`
-- T2 | S2, S3, S9 | generadores y conjuntos versionados | `feat/ai-experimentation` | pendiente | commit pendiente
-- T3 | S3, S4, S9 | benchmark e informe de resultados | `feat/ai-experimentation` | pendiente | commit pendiente
+- T2 | S2, S3, S9 | generadores y [conjuntos v1](../../docs/ai/datasets.md) | `feat/ai-experimentation` | verificado | `63c8293`
+- T3 | S3, S4, S9 | [benchmark](../../docs/ai/benchmark.md) e informe de resultados | `feat/ai-experimentation` | CLI verificada; piloto en ejecución | commit pendiente
 - T4 | S3, S7, S9 | prototipo de solo lectura con modelo base | `feat/ai-web-prototype` (base `0b04627`) | pendiente | commit pendiente
 - T5 | S5, S9 | compatibilidad y entrenamiento, con revisión previa a la corrida prolongada | rama de investigación | pendiente | commit pendiente
 - T6 | S6, S9 | inferencia y exportación, sin despliegue | rama de inferencia | pendiente | commit pendiente
