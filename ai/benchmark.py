@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import platform
 from statistics import mean
-from time import perf_counter
+from time import perf_counter, sleep
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -123,6 +123,15 @@ def _resident(call, model):
     return next((row for row in call("/api/ps")["models"] if row["name"] == model), None)
 
 
+def _unload(call, model):
+    call("/api/generate", {"model": model, "keep_alive": 0, "stream": False})
+    deadline = perf_counter() + 3
+    while _resident(call, model):
+        if perf_counter() >= deadline:
+            raise TimeoutError("Ollama no confirmó la descarga")
+        sleep(.10)
+
+
 def _placement(resident):
     if not resident or resident.get("size_vram") is None or not resident.get("size"):
         return "unknown", None
@@ -134,7 +143,7 @@ def _run(call, row, model, key, options, prompt, thinking, warm):
     sample = {"cell": key, "id": row["id"], "category": row["category"], "gold_intent": row["esperado"]["intencion"]}
     try:
         if not warm:
-            call("/api/generate", {"model": model, "keep_alive": 0, "stream": False})
+            _unload(call, model)
         before = _resident(call, model)
         if warm != bool(before):
             return sample | {"error": "unexpected_residency_before_request"}
@@ -244,7 +253,7 @@ def main(argv=None):
             setup_error = None
             if startup == "warm":
                 try:
-                    call("/api/generate", {"model": model, "keep_alive": 0, "stream": False})
+                    _unload(call, model)
                     call("/api/generate", {"model": model, "keep_alive": "5m", "stream": False, "options": options})
                 except (OSError, URLError, ValueError) as error:
                     setup_error = f"warmup_{type(error).__name__}"
