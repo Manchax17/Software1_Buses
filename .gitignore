@@ -7,6 +7,9 @@
 # Datos persistentes locales de Docker
 postgres_data/
 
+# Pesos, checkpoints y corridas persistentes del laboratorio de IA
+.ai-lab/
+
 # Node / Frontend
 node_modules/
 dist/
