@@ -51,6 +51,22 @@ El modelo sólo convierte lenguaje natural en una intención validable. FastAPI 
 | 6. Prototipo web | Rama propia a partir del contrato, modelo base provisional local. Flag apagado por defecto. FastAPI invoca funciones públicas de lectura; UI no recibe secretos del servicio. | Respuestas ancladas a fuentes, interfaz y enlaces accesibles, 503 controlado si falla IA. Pruebas de flags y de rutas existentes. **No desplegar sin autorización.** |
 | 7. Accesibilidad y voz | Primero teclado/lector/foco, luego STT Faster-Whisper y TTS Piper en español. Transcripción confirmable y salida de texto equivalente; no persistir audio por defecto. | Pruebas de teclado/lector y revisión con usuarios; medir transcripción de ciudades, horas y nombres propios con audio de prueba consentido o sintético. No afirmar validación con usuarios si no ocurrió. |
 
+## Integración progresiva
+
+```text
+React /asistente  →  FastAPI /api/asistente/consulta
+                            │
+                            ├─ Intérprete: Ollama local en el prototipo
+                            │               servicio de inferencia autenticado en fase 5
+                            │
+                            └─ Validación de intención → servicios de lectura de TransPamplona
+                                                         → respuesta y enlaces renderizados por la aplicación
+```
+
+El servicio de inferencia futuro sólo recibe texto, contexto acotado y fecha de referencia; no recibe conexión a PostgreSQL, credenciales del portal ni herramientas para ejecutar acciones. FastAPI conserva el contrato aunque cambie el motor o la cuantización. Probar autenticación entre servicios y límites de tamaño, concurrencia y tiempo antes de exponerlo. La disponibilidad del motor no condiciona el arranque del portal ni el estado de salud de la base. El flag debe permitir apagar la ruta y el enlace; ante indisponibilidad, la búsqueda manual sigue accesible.
+
+Para voz, STT entrega un borrador editable, nunca una acción automática. El texto renderizado sigue siendo la fuente de TTS y el respaldo accesible. Verificar pronunciación de rutas, tarifas y horas, uso completo con teclado y lector de pantalla, confirmación de transcripción y facilidad de corrección. No conservar audio de usuarios por defecto ni pedir micrófono si el modo de voz está desactivado.
+
 ## Riesgos a medir
 
 - Fuga por plantillas: particionar por familia antes de variar superficie; comprobar también colisiones de texto y no seleccionar el modelo con el holdout final.
