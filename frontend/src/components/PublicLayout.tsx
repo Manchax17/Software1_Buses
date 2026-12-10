@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
+import { assistantEnabled } from "../lib/assistant";
 import { useAuth } from "../lib/auth";
 import { usePendingPurchaseSessionSync } from "../lib/usePendingPurchase";
 import { BrandLogo } from "./BrandLogo";
@@ -44,6 +45,7 @@ export function PublicLayout() {
             <NavLink to="/viajes" className={navClass}>
               Viajes
             </NavLink>
+            {assistantEnabled && <NavLink to="/asistente" className={navClass}>Asistente</NavLink>}
             {user && (
               <NavLink to="/mis-tiquetes" className={navClass}>
                 Mis tiquetes
@@ -120,6 +122,7 @@ export function PublicLayout() {
               <NavLink to="/viajes" className={navClass} onClick={closeMobile}>
                 Viajes
               </NavLink>
+              {assistantEnabled && <NavLink to="/asistente" className={navClass} onClick={closeMobile}>Asistente</NavLink>}
               {user && (
                 <NavLink to="/mis-tiquetes" className={navClass} onClick={closeMobile}>
                   Mis tiquetes

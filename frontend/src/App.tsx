@@ -5,7 +5,12 @@ import { AdminLayout } from "./components/AdminLayout";
 import { AuthLayout } from "./components/AuthLayout";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PublicLayout } from "./components/PublicLayout";
+import { assistantEnabled } from "./lib/assistant";
 import { SessionExpiredNotice, SessionExpiredRedirect } from "./lib/auth";
+
+const AssistantPage = lazy(() =>
+  import("./pages/AssistantPage").then((module) => ({ default: module.AssistantPage })),
+);
 
 const AdminIncidentsPage = lazy(() =>
   import("./pages/AdminIncidentsPage").then((module) => ({
@@ -103,6 +108,7 @@ export function App() {
           <Route index element={<HomePage />} />
           <Route path="viajes" element={<TripsPage />} />
           <Route path="viajes/:id" element={<TripDetailPage />} />
+          {assistantEnabled && <Route path="asistente" element={<AssistantPage />} />}
 
           <Route element={<ProtectedRoute />}>
             <Route path="compra" element={<PurchasePage />} />
