@@ -16,10 +16,10 @@ El plan técnico, los contratos y la evidencia de ejecución se enlazan desde ca
 
 ## Tasks
 
-- T1 | S1, S3, S9 | mapa, plan y contrato compartido | `feat/ai-experimentation` | en curso | commit pendiente
+- T1 | S1, S3, S9 | mapa, [plan](../../docs/ai/plan.md) y contrato compartido | `feat/ai-experimentation` | verificado | `0b04627`
 - T2 | S2, S3, S9 | generadores y conjuntos versionados | `feat/ai-experimentation` | pendiente | commit pendiente
 - T3 | S3, S4, S9 | benchmark e informe de resultados | `feat/ai-experimentation` | pendiente | commit pendiente
-- T4 | S3, S7, S9 | prototipo de solo lectura con modelo base | rama web independiente | pendiente | commit pendiente
+- T4 | S3, S7, S9 | prototipo de solo lectura con modelo base | `feat/ai-web-prototype` (base `0b04627`) | pendiente | commit pendiente
 - T5 | S5, S9 | compatibilidad y entrenamiento, con revisión previa a la corrida prolongada | rama de investigación | pendiente | commit pendiente
 - T6 | S6, S9 | inferencia y exportación, sin despliegue | rama de inferencia | pendiente | commit pendiente
 - T7 | S7–S9 | accesibilidad y voz, con evaluación explícita | rama web | pendiente | commit pendiente
@@ -251,3 +251,5 @@ Implementar primero la ingeniería de datos y la infraestructura experimental. E
 Establecer puntos de revisión antes del entrenamiento prolongado, la selección definitiva del modelo y el despliegue en producción.
 
 Presentar evidencia verificable de cada fase completada y explicar las decisiones técnicas adoptadas.
+
+**L2 — T1:** Piloto externo inspeccionado y huellas registradas en `docs/ai/plan.md`. Mapa de servicios delegado a un explorador; writer no disponible por autenticación. Contrato implementado inline, RED con importación inexistente y GREEN 3 pruebas. RDD clasificó esta unidad aislada como no debida para revisión nativa.
