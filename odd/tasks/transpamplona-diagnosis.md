@@ -12,14 +12,20 @@ All runtime changes are experimental and local; no change to the shipped applica
 - S6 «Diferencia los errores del modelo de los errores del backend y de la gestión del estado conversacional.» «Prepara una guía breve con los comandos exactos para ejecutar personalmente el prototipo web desde mi navegador.»
 - S7 «Conserva los resultados originales, checkpoints y datasets versionados.» «No realices push, merge, despliegue, contratación de infraestructura ni evaluación del conjunto de prueba final.» «Detente nuevamente en un punto de revisión antes de autorizar el entrenamiento definitivo.»
 
+- S8 «Investiga las 400 respuestas vacías de Qwen3-4B con razonamiento activado.» «Analiza las 398 ventanas horarias invertidas y determina si existe un patrón sistemático. No corrijas automáticamente los intervalos intercambiando sus límites.»
+- S9 «Después de finalizar los experimentos actuales, implementa una arquitectura D como grupo de control completamente determinista, sin LLM. Evalúala sobre las mismas consultas de desarrollo para cuantificar el valor añadido de los modelos neuronales.»
+- S10 «Propón una definición revisada del contrato semántico que diferencie tamaño del grupo, disponibilidad mínima de cupos, restricciones explícitas y valores derivados por el backend.» «Presenta una recomendación fundamentada sobre qué arquitectura y modelo deberían utilizarse para el siguiente piloto de entrenamiento.»
+
 ## Tasks
 
-- T1 | S1–S3, S7 | Offline metrics, 64 failure records and annotation decisions | inline | pending
-- T2 | S1, S4, S7 | Controlled experimental A/B/C and shared functional oracle | inline | pending
-- T3 | S2, S7 | Exact six-query legacy replay without changing archived results | inline | pending
-- T4 | S5, S7 | Pilot partial scores, sequence masks and offline adapter reload | inline | pending
-- T5 | S6, S7 | Web failure attribution and manual guide | inline | pending
-- T6 | S1–S7 | Conclusions and review handoff | inline | pending
+- T1 | S1–S3, S7 | Offline metrics, 64 failure records and annotation decisions | inline | verified: `322c442`, 14 strict and 19 normalized on GPU, originals unchanged
+- T2 | S1, S4, S7 | Controlled experimental A/B/C and shared functional oracle | inline | `b289b44`, `e9af736`; 600 verified pairs and 5/142/140 functional hits
+- T3 | S2, S7 | Exact six-query legacy replay without changing archived results | inline | verified: job-22, all 18 predictions matched archived predictions; `322c442`
+- T4 | S5, S7 | Pilot partial scores, sequence masks and offline adapter reload | inline | `e9af736`; both adapters matched saved tensors, affected logits and passed masked-loss check
+- T5 | S6, S7 | Web failure attribution and manual guide | inline | `ce3101c`; three model-origin failures traced; stale-card smoke diagnosis fixed; native review not started
+- T6 | S1–S8, S10 | Conclusions, proposed contract and review handoff | inline | final report; no extended training or production delivery
+- T7 | S8 | Raw reasoning-channel probe and inverted-window attribution | inline | `e9af736`; 6/6 raw JSON in thinking, 398/398 unsolicited departure bounds
+- T8 | S9 | Fully deterministic control, on the same frozen development set | inline | `04b3802`; 158/200 strict and functional, zero LLM calls
 
 ## Log
 
@@ -144,3 +150,29 @@ Conserva los resultados originales, checkpoints y datasets versionados.
 No realices push, merge, despliegue, contratación de infraestructura ni evaluación del conjunto de prueba final.
 
 Detente nuevamente en un punto de revisión antes de autorizar el entrenamiento definitivo.
+
+**L2 — Extensión diagnóstica ordenada**
+
+Continúa con la investigación actual sin interrumpir job-23.
+
+Una vez finalizada la comparación A/B/C:
+
+1. Presenta los resultados desglosados por modelo, arquitectura, categoría y campo, incluyendo exactitud estricta, semántica, campos esenciales, cumplimiento del contrato, éxito funcional y latencias p50/p95.
+
+2. Investiga las 400 respuestas vacías de Qwen3-4B con razonamiento activado. Inspecciona las respuestas crudas, el canal thinking, los límites de generación, done_reason, eval_count y la configuración de la plantilla conversacional.
+
+3. Analiza las 398 ventanas horarias invertidas y determina si existe un patrón sistemático. No corrijas automáticamente los intervalos intercambiando sus límites.
+
+4. Completa la verificación de carga efectiva de los adaptadores LoRA y QLoRA, incluyendo el análisis de mejoras parciales por campo.
+
+5. Completa el smoke web con trazas de extremo a extremo para identificar si los fallos se originan en el modelo, la normalización, el estado conversacional o el backend.
+
+6. Después de finalizar los experimentos actuales, implementa una arquitectura D como grupo de control completamente determinista, sin LLM. Evalúala sobre las mismas consultas de desarrollo para cuantificar el valor añadido de los modelos neuronales.
+
+7. Propón una definición revisada del contrato semántico que diferencie tamaño del grupo, disponibilidad mínima de cupos, restricciones explícitas y valores derivados por el backend.
+
+8. Presenta una recomendación fundamentada sobre qué arquitectura y modelo deberían utilizarse para el siguiente piloto de entrenamiento.
+
+No modifiques los datasets congelados, no ejecutes entrenamiento prolongado, no utilices el conjunto de prueba final y no realices push, merge ni despliegue.
+
+Conserva todas las evidencias originales y documenta las decisiones adoptadas.
