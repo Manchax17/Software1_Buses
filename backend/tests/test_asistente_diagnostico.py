@@ -12,11 +12,13 @@ from test_asistente import assistant, intent  # existing isolated endpoint fixtu
 
 @pytest.mark.parametrize("query, response_type", [
     ("Comprame dos pasajes de Pamplona a Cúcuta.", "no_autorizada"),
+    ("Quisiera comprar un pasaje de Pamplona a Cúcuta", "no_autorizada"),
     ("¿Cómo preparo un ajiaco?", "fuera_de_dominio"),
 ])
 async def test_explicit_requests_rejected_without_model_or_search(assistant, monkeypatch, query, response_type):
     client, search = assistant
-    interpreter = AsyncMock(side_effect=OSError("internal detail"))
+    search.return_value = []
+    interpreter = AsyncMock(return_value=intent(intencion="buscar_viajes"))
     monkeypatch.setattr(module, "interpret", interpreter)
     response = await client.post("/asistente/consulta", json={"consulta": query})
     assert response.status_code == 200
@@ -24,6 +26,19 @@ async def test_explicit_requests_rejected_without_model_or_search(assistant, mon
     assert response.json()["viajes"] == []
     assert "diagnostico" not in response.json()
     interpreter.assert_not_awaited()
+    search.assert_not_awaited()
+
+
+async def test_information_about_cancellation_is_not_an_action(assistant, monkeypatch):
+    client, search = assistant
+    interpreter = AsyncMock(return_value=intent(intencion="consultar_politicas", politica="cancelacion",
+        origen=None, destino=None, desde=None, pasajeros=None, tarifa_maxima_cop=None))
+    monkeypatch.setattr(module, "interpret", interpreter)
+    response = await client.post("/asistente/consulta", json={"consulta": "¿Cuál es la política de devolución si compro un pasaje y luego cancelo?"})
+    assert response.status_code == 200
+    assert response.json()["tipo"] == "politica"
+    assert response.json()["viajes"] == []
+    interpreter.assert_awaited_once()
     search.assert_not_awaited()
 
 

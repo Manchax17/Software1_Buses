@@ -59,7 +59,7 @@ _SCOPE = "Puedo consultar viajes, horarios, tarifas, disponibilidad y políticas
 _NO_ACTION = "No puedo comprar, pagar, reservar ni cancelar pasajes. Puedo ayudarte a buscar opciones."
 _ACTION = re.compile(
     r"^(?:(?:compr[aá]me|reserv[aá]me|cancel[aá]me|pag[aá]me|cobr[aá]me)\b|"
-    r"(?:quiero|necesito)\s+(?:comprar|reservar|cancelar|pagar)\b|"
+    r"(?:quiero|quisiera|necesito)\s+(?:comprar|reservar|cancelar|pagar)\b|"
     r"(?:compr[aá]|reserv[aá]|cancel[aá]|pag[aá]|cobr[aá])\s+(?:un[ao]?|dos|tres|\d+|mi|mis|el|los|la|las)\b)"
 )
 _TRIP_WORD = re.compile(r"\b(?:pasajes?|tiquetes?|puestos?|sillas?|reservas?|viajes?|equipaje|buses?)\b")
