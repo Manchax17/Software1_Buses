@@ -1,0 +1,11 @@
+**
+!ai/
+!ai/inference/
+!ai/inference/server.py
+!ai/inference/requirements.txt
+!backend/
+!backend/src/
+!backend/src/asistente/
+!backend/src/asistente/__init__.py
+!backend/src/asistente/contrato.py
+!backend/src/asistente/intent.schema.json
