@@ -8,6 +8,10 @@ from starlette.concurrency import run_in_threadpool
 from asistente.contrato import load_schema
 
 
+class InvalidModelJSON(ValueError):
+    """Ollama responded, but its payload could not be decoded."""
+
+
 def _generate(consulta: str, historial: list[str], reference: str) -> dict:
     body = {
         "model": "qwen3:1.7b",
@@ -38,7 +42,10 @@ def _generate(consulta: str, historial: list[str], reference: str) -> dict:
         payload = response.read(64 * 1024 + 1)
         if len(payload) > 64 * 1024:
             raise ValueError("Respuesta demasiado larga")
-        return json.loads(json.loads(payload)["response"])
+        try:
+            return json.loads(json.loads(payload)["response"])
+        except (ValueError, KeyError, TypeError):
+            raise InvalidModelJSON("Respuesta JSON inválida") from None
     finally:
         connection.close()
 
