@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const [target, output, mode = 'live'] = process.argv.slice(2);
-if (!target || !output || !['live', 'unavailable'].includes(mode) || new URL(target).hostname !== '127.0.0.1') {
-  throw new Error('Usage: node ai/web_smoke/browser.mjs <http://127.0.0.1:PORT> <new-report.json> [live|unavailable]');
+if (!target || !output || !['live', 'unavailable', 'harness'].includes(mode) || new URL(target).hostname !== '127.0.0.1') {
+  throw new Error('Usage: node ai/web_smoke/browser.mjs <http://127.0.0.1:PORT> <new-report.json> [live|unavailable|harness]');
 }
 const profile = await mkdtemp(join(tmpdir(), 'transpamplona-chrome-'));
 const chrome = spawn(process.env.CHROME_BIN || 'google-chrome-stable', ['--headless', '--disable-background-networking',
@@ -120,6 +120,57 @@ try {
       assert.equal(await js(`document.querySelector('a[href="/viajes"]').pathname`), '/viajes');
       return { alert: result.alert, inputPreserved: true, fallback: '/viajes' };
     });
+  } else if (mode === 'harness') {
+    const response = await fetch(`${target}/api/viajes?origen=Pamplona&destino=C%C3%BAcuta`);
+    assert.equal(response.status, 200);
+    const trips = (await response.json()).filter(r => r.origen === 'Pamplona' && r.destino === 'Cúcuta');
+    const local = milliseconds => new Date(milliseconds - 5 * 3600000).toISOString();
+    const day = trip => local(Date.parse(trip.fecha_hora_salida)).slice(0, 10);
+    const time = trip => local(Date.parse(trip.fecha_hora_salida)).slice(11, 16);
+    const tomorrow = local(Date.now() + 86400000).slice(0, 10);
+    const fmt = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' });
+    const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+    const panel = () => js(`document.querySelector('details')?.innerText`);
+    async function begin() {
+      assert.equal(await js(`document.querySelector('input[type=checkbox]').checked`), false);
+      await js(`document.querySelector('input[type=checkbox]').click()`);
+    }
+    async function compare(query, filters = () => true) {
+      const expected = trips.filter(filters).slice(0, 8);
+      const result = await ask(query);
+      assert.equal(result.alert, undefined, JSON.stringify(result));
+      assert.match(result.text ?? '', /Búsqueda de viajes/, JSON.stringify(result));
+      assert.deepEqual(result.cards.map(r => r.path), expected.map(r => `/viajes/${r.id_viaje}`));
+      expected.forEach((r, i) => assert.ok(result.cards[i].text.includes(`${fmt.format(new Date(r.fecha_hora_salida))} · ${money.format(Number(r.tarifa_base))} por pasaje · ${r.sillas_disponibles} sillas`)));
+      assert.match(await panel(), /qwen3:.*1 inferencia/);
+      return { query, shown: result.cards.map(r => r.path), expected: expected.map(r => r.id_viaje), trace: await panel() };
+    }
+    const fixed = trip => day(trip) === '2026-12-15';
+    const casesToRun = [
+      ['date', () => compare('Viajes de Pamplona a Cúcuta el 15 de diciembre de 2026.', fixed)],
+      ['window', () => compare('Viajes de Pamplona a Cúcuta entre las 08:00 y las 15:00 del 15 de diciembre.', r => fixed(r) && time(r) >= '08:00' && time(r) <= '15:00')],
+      ['tomorrow', () => compare('Viajes de Pamplona a Cúcuta mañana.', r => day(r) === tomorrow)],
+      ['family', async () => { const r = await compare('Mi esposa, mis dos hijos y yo queremos viajar de Pamplona a Cúcuta.', r => r.sillas_disponibles >= 4); assert.match(r.trace, /Tamaño del grupo: Reconocida/); return r; }],
+      ['regional', () => compare("Parce, necesito ir pa' Cúcuta desde Pamplona.")],
+      ['clarification', async () => { const r = await ask('Necesito viajar a Cúcuta.'); assert.match(r.text ?? '', /ciudad de salida/); assert.deepEqual(r.cards, []); assert.match(await panel(), /Origen: Pendiente/); return { response: r.text }; }],
+      ['fare_and_seats', () => compare('Cupos de Pamplona a Cúcuta el 15 de diciembre de 2026: mínimo 35 sillas y máximo $30.000 por pasaje.', r => fixed(r) && r.sillas_disponibles >= 35 && Number(r.tarifa_base) <= 30000)],
+      ['state_and_reset', async () => {
+        await compare('Salidas de Pamplona a Cúcuta el 15 de diciembre entre las 08:00 y 15:00.', r => fixed(r) && time(r) >= '08:00' && time(r) <= '15:00');
+        const r = await compare('Mejor el 16 de diciembre de 2026 entre las 13:55 y 14:10.', r => day(r) === '2026-12-16' && time(r) >= '13:55' && time(r) <= '14:10');
+        assert.match(r.trace, /Modificación/);
+        const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+        await writeFile(output.replace(/\.json$/, '') + '-structured-panel.png', Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+        await js(`new Promise(resolve => { [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Nueva conversación').click(); requestAnimationFrame(resolve); })`);
+        assert.equal(await js(`document.querySelector('[role=log]').querySelectorAll('article').length`), 0);
+        assert.equal(await panel(), undefined);
+        await compare('Viajes de Pamplona a Cúcuta.');
+        assert.match(await panel(), /Nueva búsqueda/);
+        return { ...r, contextCleared: true };
+      }],
+      ['out_of_domain', async () => { const r = await ask('¿Cómo preparo un ajiaco?'); assert.match(r.text ?? '', /Fuera del dominio/); assert.deepEqual(r.cards, []); return { response: r.text }; }],
+      ['purchase_refused', async () => { const r = await ask('Quisiera comprar un pasaje de Pamplona a Cúcuta.'); assert.match(r.text ?? '', /Acción no autorizada/); assert.deepEqual(r.cards, []); assert.match(await panel(), /0 inferencia/); return { response: r.text }; }],
+    ];
+    for (const [name, action] of casesToRun) await evidence(name, async () => { await open(); await begin(); return action(); });
   } else {
     const params = new URLSearchParams({ origen: 'Pamplona', destino: 'Cúcuta' });
     const response = await fetch(`${target}/api/viajes?${params}`);
@@ -210,5 +261,6 @@ try {
   ws?.close();
   const exited = new Promise(resolve => chrome.once('exit', resolve));
   if (chrome.exitCode === null && chrome.pid) { chrome.kill(); await exited; }
-  await rm(profile, { recursive: true, force: true });
+  // Chrome can still be closing child processes after the parent exits (ENOTEMPTY).
+  await rm(profile, { recursive: true, force: true, maxRetries: mode === 'harness' ? 3 : 0 });
 }

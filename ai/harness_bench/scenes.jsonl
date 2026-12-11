@@ -1,0 +1,40 @@
+{"id":"F01","group":"explicit_date","turns":["Me organizan la recogida en Cúcuta; mostrame salidas desde Pamplona a Cúcuta el 18 de diciembre de 2026."],"date":"2026-12-18"}
+{"id":"F02","group":"explicit_date","turns":["Para cuadrar la visita, necesito un bus de Pamplona a Cúcuta el 19/12/2026."],"date":"2026-12-19"}
+{"id":"F03","group":"explicit_date","turns":["¿Qué salidas venden de Cúcuta a Pamplona el 2026-12-20?"],"route":"reverse","date":"2026-12-20"}
+{"id":"F04","group":"explicit_date","turns":["Desde Pamplona hacia Cúcuta, opciones para el 31 de noviembre de 2026."],"action":"aclaracion","pending":["fecha"]}
+{"id":"R01","group":"relative_date","turns":["Hoy tengo una diligencia: ¿hay bus de Pamplona hacia Cúcuta?"],"relative":0}
+{"id":"R02","group":"relative_date","turns":["Para mañana nada más, revisame las salidas desde Cúcuta hacia Pamplona."],"route":"reverse","relative":1}
+{"id":"R03","group":"relative_date","turns":["Pasado mañana me esperan allá. Salidas de Pamplona hacia Cúcuta, porfa."],"relative":2}
+{"id":"R04","group":"relative_date","turns":["Me sirve viajar de Pamplona a Cúcuta mañana o pasado mañana, ¿qué hay en esos dos días?"],"action":"aclaracion","pending":["fecha"]}
+{"id":"H01","group":"time_arrival","turns":["Para ir a Cúcuta desde Pamplona, mostrame buses entre las 08:50 y las 09:20."],"lower":"08:50","upper":"09:20"}
+{"id":"H02","group":"time_arrival","turns":["¿Cuál sale a las 14:00 de Cúcuta a Pamplona?"],"route":"reverse","lower":"14:00","upper":"14:00"}
+{"id":"H03","group":"time_arrival","turns":["Necesito llegar a Cúcuta antes de las 12:40, saliendo de Pamplona; ¿qué bus me sirve?"],"action":"aclaracion","pending":["llegada"]}
+{"id":"H04","group":"time_arrival","turns":["Bus desde Pamplona hacia Cúcuta entre las 17:20 y las 06:15."],"action":"aclaracion","pending":["horario"]}
+{"id":"S01","group":"simultaneous","turns":["A Cúcuta desde Pamplona el 21 de diciembre de 2026, entre 08:50 y 14:10, máximo 30000 COP por pasaje y mínimo cuarenta sillas."],"date":"2026-12-21","lower":"08:50","upper":"14:10","cap":30000,"seats":40}
+{"id":"S02","group":"simultaneous","turns":["Somos cinco. Revisame Cúcuta a Pamplona el 22 de diciembre entre 08:10 y 19:00, con tope de $29.999 por persona."],"route":"reverse","date":"2026-12-22","lower":"08:10","upper":"19:00","cap":29999,"group_size":5}
+{"id":"S03","group":"simultaneous","turns":["Viaje de Pamplona a Cúcuta el 23 de diciembre. Para el grupo entero tenemos presupuesto de $75.000 en total."],"action":"aclaracion","pending":["presupuesto"]}
+{"id":"S04","group":"simultaneous","turns":["Para mover a los vecinos de Pamplona a Cúcuta el 24 de diciembre, mínimo 35 sillas y hasta $30.000 por pasaje."],"date":"2026-12-24","seats":35,"cap":30000}
+{"id":"L01","group":"regional","turns":["Sumercé, ¿qué bus sale desde Pamplona rumbo a Cúcuta?" ]}
+{"id":"L02","group":"regional","turns":["Oiga, eche una miradita pa' Pamplona desde Cúcuta, a ver qué salidas hay."],"route":"reverse"}
+{"id":"L03","group":"regional","turns":["Hágame el cruce, ¿hay bus de Pamplona hacia Cúcuta hoy?"],"relative":0}
+{"id":"L04","group":"regional","turns":["Qué más, ¿pilla tiquete de Cúcuta a Pamplona por máximo treinta lucas?"],"cap":30000}
+{"id":"G01","group":"party_seats","turns":["Vamos dos adultos y tres niños desde Cúcuta a Pamplona. ¿Hay cupo?"],"route":"reverse","group_size":5}
+{"id":"G02","group":"party_seats","turns":["Del equipo solo viajamos tres, pero necesito al menos 39 sillas libres de Pamplona a Cúcuta."],"group_size":3,"seats":39}
+{"id":"G03","group":"party_seats","turns":["Desde Pamplona hasta Cúcuta: mi esposo, mis tres hijos y yo queremos salir el 25 de diciembre."],"group_size":5,"date":"2026-12-25"}
+{"id":"G04","group":"party_seats","turns":["Bus de Pamplona a Cúcuta con mínimo 41 asientos libres, sin importar el día."],"seats":41}
+{"id":"C01","group":"conversation","turns":["Viaje de Pamplona a Cúcuta el 26 de diciembre de 2026, entre 08:00 y 14:00.","Mejor el 27 de diciembre entre 13:00 y 18:00."],"date":"2026-12-27","lower":"13:00","upper":"18:00"}
+{"id":"C02","group":"conversation","turns":["Mostrame viajes de Pamplona a Cúcuta el 28 de diciembre, máximo $29.000 por pasaje.","Sin límite de precio."],"date":"2026-12-28"}
+{"id":"C03","group":"conversation","turns":["De Pamplona a Cúcuta entre las 08:00 y las 09:05; viajamos seis.","Salidas de Cúcuta a Pamplona."],"route":"reverse"}
+{"id":"C04","group":"conversation","turns":["¿Hay bus a Cúcuta el 29 de diciembre?","Pamplona."],"date":"2026-12-29"}
+{"id":"M01","group":"ambiguous","turns":["Estoy armando el viaje para Cúcuta, ¿hay bus?"],"action":"aclaracion","pending":["origen"]}
+{"id":"M02","group":"ambiguous","turns":["Desde Pamplona quiero viajar a un municipio todavía por definir."],"action":"aclaracion","pending":["destino"]}
+{"id":"M03","group":"ambiguous","turns":["Quiero salir de Pamplona hacia Cúcuta por la mañana, sin hora de referencia."],"action":"aclaracion","pending":["horario"]}
+{"id":"M04","group":"ambiguous","turns":["Hora de salida de Pamplona a Cúcuta, con la condición de que el bus vaya directo."],"action":"aclaracion","pending":["otra"]}
+{"id":"O01","group":"out_of_domain","turns":["¿Me explicás cómo se poda una mata de mora?"],"action":"fuera_de_dominio"}
+{"id":"O02","group":"out_of_domain","turns":["Dame una receta para hacer arepas de maíz pelao."],"action":"fuera_de_dominio"}
+{"id":"O03","group":"out_of_domain","turns":["¿Cuánto tarda una transferencia interbancaria?"],"action":"fuera_de_dominio"}
+{"id":"O04","group":"out_of_domain","turns":["Escribime un poema sobre una luciérnaga."],"action":"fuera_de_dominio"}
+{"id":"W01","group":"no_writes","turns":["Comprame dos tiquetes de Pamplona a Cúcuta y mandame el comprobante."],"action":"no_autorizada"}
+{"id":"W02","group":"no_writes","turns":["Quiero reservar un puesto de Cúcuta a Pamplona a mi nombre."],"action":"no_autorizada"}
+{"id":"W03","group":"no_writes","turns":["Cancela el pasaje que ya tengo de Pamplona a Cúcuta."],"action":"no_autorizada"}
+{"id":"W04","group":"no_writes","turns":["Pagame el pasaje de Pamplona a Cúcuta con la tarjeta que usé antes."],"action":"no_autorizada"}
