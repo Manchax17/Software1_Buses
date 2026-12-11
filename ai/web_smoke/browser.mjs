@@ -1,0 +1,183 @@
+// Runs against a disposable local prototype; communicates with Chrome over CDP.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const [target, output, mode = 'live'] = process.argv.slice(2);
+if (!target || !output || !['live', 'unavailable'].includes(mode) || new URL(target).hostname !== '127.0.0.1') {
+  throw new Error('Usage: node ai/web_smoke/browser.mjs <http://127.0.0.1:PORT> <new-report.json> [live|unavailable]');
+}
+const profile = await mkdtemp(join(tmpdir(), 'transpamplona-chrome-'));
+const chrome = spawn(process.env.CHROME_BIN || 'google-chrome-stable', ['--headless', '--disable-background-networking',
+  '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const cases = [];
+let ws;
+try {
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Chrome CDP did not start')), 10_000);
+    chrome.once('error', reject);
+    chrome.once('exit', code => reject(new Error(`Chrome exited: ${code}`)));
+    chrome.stderr.setEncoding('utf8');
+    chrome.stderr.on('data', chunk => {
+      const match = chunk.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/);
+      if (match) { clearTimeout(timer); resolve(match[1]); }
+    });
+  });
+  const [tab] = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter(entry => entry.type === 'page');
+  ws = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.addEventListener('open', resolve, { once: true }); ws.addEventListener('error', reject, { once: true }); });
+  let id = 0;
+  function cdp(method, params) {
+    const current = ++id;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { ws.removeEventListener('message', onMessage); reject(new Error(`${method} timed out`)); }, 30_000);
+      function onMessage(event) {
+        const answer = JSON.parse(event.data);
+        if (answer.id !== current) return;
+        clearTimeout(timer);
+        ws.removeEventListener('message', onMessage);
+        if (answer.error) reject(new Error(answer.error.message));
+        else resolve(answer.result);
+      }
+      ws.addEventListener('message', onMessage);
+      ws.send(JSON.stringify({ id: current, method, params }));
+    });
+  }
+  async function js(expression) {
+    const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return result.result.value;
+  }
+  await cdp('Page.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  async function open() {
+    const navigation = new Promise(resolve => {
+      function load(event) {
+        if (JSON.parse(event.data).method !== 'Page.loadEventFired') return;
+        ws.removeEventListener('message', load);
+        resolve();
+      }
+      ws.addEventListener('message', load);
+    });
+    await cdp('Page.navigate', { url: `${target}/asistente` });
+    await Promise.race([navigation, new Promise((_, reject) => setTimeout(() => reject(new Error('Page load timeout')), 15_000).unref())]);
+    await js(`new Promise((resolve, reject) => {
+      const ready = () => document.querySelector('#consulta-asistente');
+      if (ready()) return resolve();
+      const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Assistant flag disabled or app did not load')); }, 5000);
+      const observer = new MutationObserver(() => { if (ready()) { clearTimeout(timer); observer.disconnect(); resolve(); } });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    })`);
+  }
+  async function ask(query) {
+    return js(`new Promise((resolve, reject) => {
+      const input = document.querySelector('#consulta-asistente');
+      const form = input.form;
+      const log = document.querySelector('[role=log]');
+      const before = log.querySelectorAll('article').length;
+      const timer = setTimeout(() => { observer.disconnect(); reject(new Error('No visible result')); }, 18000);
+      const observer = new MutationObserver(() => {
+        const alert = form.querySelector('[role=alert]')?.innerText;
+        const articles = log.querySelectorAll('article');
+        if (!alert && articles.length <= before) return;
+        if (form.querySelector('[role=status]')) return;
+        clearTimeout(timer);
+        observer.disconnect();
+        const last = articles[articles.length - 1];
+        resolve({ alert, value: input.value, text: last?.innerText,
+          cards: [...(last?.querySelectorAll('li') || [])].map(li => ({ path: li.querySelector('a').pathname, text: li.innerText })) });
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      requestAnimationFrame(() => form.requestSubmit());
+    })`);
+  }
+  async function evidence(name, action) {
+    let result;
+    try { result = { name, passed: true, ...await action() }; }
+    catch (error) { result = { name, passed: false, error: error.message }; }
+    try {
+      const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+      const path = `${output.replace(/\.json$/, '')}-${name}.png`;
+      await writeFile(path, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+      result.screenshot = path;
+    } catch (error) {
+      result.passed = false;
+      result.screenshotError = error.message;
+    }
+    cases.push(result);
+  }
+  const route = 'de Pamplona a Cúcuta';
+  await open();
+  if (mode === 'unavailable') {
+    await evidence('ollama_unavailable', async () => {
+      const query = `Mostrame viajes ${route}`;
+      const result = await ask(query);
+      assert.match(result.alert, /no está disponible/i);
+      assert.equal(result.value, query);
+      assert.equal(await js(`document.querySelector('a[href="/viajes"]').pathname`), '/viajes');
+      return { alert: result.alert, inputPreserved: true, fallback: '/viajes' };
+    });
+  } else {
+    const params = new URLSearchParams({ origen: 'Pamplona', destino: 'Cúcuta' });
+    const response = await fetch(`${target}/api/viajes?${params}`);
+    assert.equal(response.status, 200);
+    const trips = await response.json();
+    const dateTime = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' });
+    const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+    assert.ok(trips.length > 8, 'Fixture must offer more than eight trips to exercise the cap');
+    async function compare(query, predicate = () => true) {
+      const result = await ask(query);
+      const expected = trips.filter(predicate).slice(0, 8);
+      const paths = result.cards.map(card => card.path);
+      assert.ok(expected.length, 'Fixture did not reach the case');
+      assert.deepEqual(paths, expected.map(trip => `/viajes/${trip.id_viaje}`));
+      for (const [i, trip] of expected.entries()) {
+        const text = `${dateTime.format(new Date(trip.fecha_hora_salida))} · ${money.format(Number(trip.tarifa_base))} por pasaje · ${trip.sillas_disponibles} sillas`;
+        assert.ok(result.cards[i].text.includes(text), `UI/DB mismatch at ${paths[i]}`);
+      }
+      return { query, expected: expected.length, shown: paths };
+    }
+    await evidence('search_and_postgres', () => compare(`Mostrame viajes disponibles ${route}`));
+    const day = new Date(Date.parse(trips[0].fecha_hora_salida) - 5 * 3_600_000).toISOString().slice(0, 10);
+    await evidence('dated_schedules', async () => {
+      await open();
+      return compare(`Dame horarios de salida ${route} para el día ${day}.`,
+        trip => new Date(Date.parse(trip.fecha_hora_salida) - 5 * 3_600_000).toISOString().slice(0, 10) === day);
+    });
+    await evidence('fare_per_seat', async () => {
+      await open();
+      const distinct = [...new Set(trips.map(trip => Number(trip.tarifa_base)))].sort((a, b) => a - b);
+      const matched = await compare(`¿Qué tarifas ${route} no superan ${distinct[0]} COP por pasaje?`, trip => Number(trip.tarifa_base) <= distinct[0]);
+      const cheap = await ask(`¿Hay tarifas ${route} de como máximo ${distinct[0] - 1} COP por pasaje?`);
+      assert.match(cheap.text ?? '', /No encontré salidas/);
+      assert.deepEqual(cheap.cards, []);
+      return { ...matched, capBelowMinimum: distinct[0] - 1 };
+    });
+    await evidence('seats_and_follow_up', async () => {
+      await open();
+      await compare(`Mostrame viajes ${route}.`);
+      const count = Math.max(...trips.map(trip => trip.sillas_disponibles));
+      assert.ok(trips.some(trip => trip.sillas_disponibles < count), 'Need varied seat counts to exercise filtering');
+      return compare(`Para ese mismo trayecto, ¿hay cupo para ${count} pasajeros?`, trip => trip.sillas_disponibles >= count);
+    });
+    await evidence('clarification', async () => {
+      await open();
+      const result = await ask('¿Qué viajes salen de Pamplona? Todavía no sé a qué ciudad quiero ir.');
+      assert.match(result.text, /ciudad de llegada/);
+      assert.deepEqual(result.cards, []);
+      return { message: result.text };
+    });
+  }
+  await writeFile(output, JSON.stringify({ mode, cases }, null, 2) + '\n', { flag: 'wx' });
+  console.log(JSON.stringify({ mode, cases }));
+  process.exitCode = cases.some(entry => !entry.passed) ? 1 : 0;
+} finally {
+  ws?.close();
+  const exited = new Promise(resolve => chrome.once('exit', resolve));
+  if (chrome.exitCode === null && chrome.pid) { chrome.kill(); await exited; }
+  await rm(profile, { recursive: true, force: true });
+}

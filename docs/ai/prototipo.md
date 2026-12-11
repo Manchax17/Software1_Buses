@@ -14,4 +14,55 @@ La rama `feat/ai-web-prototype` agrega `/asistente`, apagado por defecto. Usa el
 
 La operación `POST /api/asistente/consulta` admite `consulta` de hasta 500 caracteres y un `historial` de hasta tres mensajes previos del usuario. El servidor valida la intención antes del despacho; muestra hasta ocho viajes del servicio de negocio y no usa del modelo nada como tarifa, fecha de salida o disponibilidad confirmada. `503` significa que el intérprete no respondió o generó una salida incompatible; usá búsqueda directa o reintentá. El cliente conserva el texto cuando falla la consulta. No se guarda la conversación en el backend; el motor local recibe las consultas, así que no ingreses datos sensibles.
 
+## Smoke reproducible en navegador
+
+Necesitás Docker con `postgres:18-alpine`, Chrome, Node 22 y las dependencias del README instaladas. Desde la raíz, con el tag provisional disponible y sin otro cliente de Ollama, ejecutá:
+
+```bash
+bash ai/web_smoke/run.sh "$PWD/../transpamplona-browser-evidence"
+```
+
+La ruta de evidencia debe ser absoluta y nueva. `PYTHON_BIN` permite indicar el intérprete del virtualenv ya preparado, `CHROME_BIN` el ejecutable de Chrome (por defecto `google-chrome-stable`) y `API_PORT`/`UI_PORT` los puertos de loopback si 58003 o 55173 están ocupados. El script arranca PostgreSQL descartable, ejecuta Alembic y la semilla del proyecto para diciembre de 2026, levanta Uvicorn y Vite con el asistente local habilitado y usa Chrome sin sesión personal. La semilla tiene que ofrecer viajes futuros para Pamplona–Cúcuta en la fecha de ejecución. No levanta servicios en la red ni modifica la base local existente. Mirá los comandos exactos de Docker y los flags en `ai/web_smoke/run.sh`.
+
+El informe `live.json` compara las tarjetas visibles (ID, horario, tarifa y sillas) con la búsqueda pública contra la misma base descartable. Cada caso guarda un PNG del navegador, incluso si falla la comparación. Un segundo proceso de API desvía exclusivamente su cliente Ollama hacia un puerto cerrado para provocar una negativa de conexión real sin detener el Ollama del host; `unavailable.json` comprueba mensaje, texto conservado y enlace de regreso. El script registra ambos resultados y devuelve un código no cero si alguna comprobación falla.
+
+### Resultado con Chrome, PostgreSQL 18 y Ollama real
+
+En la corrida `browser-v2` se usó Qwen3-1.7B preentrenado, la semilla descartable y la configuración local. La búsqueda mostró los primeros 8 viajes de la API pública con ID, hora, tarifa y sillas coincidentes. El límite de COP 30.000 por pasaje incluyó viajes y COP 29.999 no mostró salidas. No pasaron tres comprobaciones:
+
+- La consulta de horarios para un día devolvió 8 viajes donde PostgreSQL sólo tenía 4 para ese día; incluyó salidas de otro día.
+- El seguimiento para un grupo conservó la ruta pero devolvió viajes que no cumplían el mínimo de sillas.
+- Ante un destino faltante apareció el aviso «El asistente no está disponible», no una aclaración. La captura demuestra el aviso; no identifica si falló la conexión o si el motor devolvió una intención inválida.
+
+En el proceso separado con negativa de conexión inyectada pasaron el aviso visible, la conservación del borrador y el enlace de búsqueda manual. El smoke terminó `live=1`, `unavailable=0`; no se modificó la aplicación para hacer pasar las pruebas. `live.json`, `unavailable.json`, seis PNG y los logs originales están en `.ai-lab/browser-v2/` del checkout principal. No es evidencia para habilitar la función en producción.
+
+### Probar en tu propio navegador
+
+En una consola, desde la raíz de la rama y con `backend/.venv`, `frontend/node_modules` y Ollama preparados según el README:
+
+```bash
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker run -d --rm --name transpamplona-navegador \
+  -e POSTGRES_PASSWORD -e POSTGRES_DB=ai_browser_test \
+  -p 127.0.0.1:55432:5432 postgres:18-alpine
+docker exec transpamplona-navegador pg_isready -h 127.0.0.1 -U postgres -d ai_browser_test
+export DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@127.0.0.1:55432/ai_browser_test"
+unset POSTGRES_PASSWORD
+cd backend
+.venv/bin/python -m alembic upgrade head
+.venv/bin/python scripts/seed_dev.py --diciembre-2026 --confirmar-base ai_browser_test
+ENVIRONMENT=local ASISTENTE_IA_LOCAL=1 SCHEDULER_ENABLED=0 SMTP_ENABLED=0 WOMPI_ENABLED=0 \
+  .venv/bin/python -m uvicorn main:app --app-dir src --host 127.0.0.1 --port 8003
+```
+
+Ejecutá la migración sólo cuando `pg_isready` indique que acepta conexiones. En otra consola, desde la raíz de la misma rama:
+
+```bash
+cd frontend
+VITE_ASISTENTE_IA_LOCAL=1 VITE_PROXY_TARGET=http://127.0.0.1:8003 \
+  npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Abrí [http://127.0.0.1:5173/asistente](http://127.0.0.1:5173/asistente). Probá «Mostrame viajes de Pamplona a Cúcuta» y luego «¿Hay lugar para dos en ese mismo trayecto?». Al terminar, cerrá Uvicorn y Vite con Ctrl+C y detené el contenedor descartable con `docker stop transpamplona-navegador`. No uses un contenedor o base de producción.
+
 Las pruebas cubren el filtro de hora Bogotá, presupuesto, cantidad de sillas, proyección sin datos internos, desactivación por defecto y el fallback al fallar inferencia. Quedan fuera autenticación entre servicios y límites de despliegue, el servicio separado, voz y validación de accesibilidad con usuarios. El tiempo máximo del socket local no equivale a un deadline de producción ni garantiza cancelación en Ollama.
