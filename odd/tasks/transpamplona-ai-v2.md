@@ -12,14 +12,23 @@ Ramas y evidencias se registran por unidad; el laboratorio local no se versiona 
 - **S6** «Diseña el contrato HTTP del futuro servicio de inferencia.» «Prepara una implementación local reproducible, compatible con modelos preentrenados y especializados.» «Incluye autenticación entre servicios, health checks, timeouts y límites de solicitudes.»
 - **S7** «Detente antes del entrenamiento prolongado, la evaluación final, el merge o el despliegue en producción.» «No inventes resultados ni declares completadas funcionalidades que únicamente se hayan preparado o simulado.»
 
+- **S8** «Espera la finalización de job-15.» «Verifica la integridad de los 2.592 intentos previstos.» «Identifica ejecuciones fallidas, incompletas o inválidas.» «Conserva los resultados originales.»
+- **S9** «Presenta la distribución de los 6.200 ejemplos entre categorías y particiones.» «Selecciona una muestra estratificada de 160 ejemplos para revisión humana.» «Incluye entrada, contexto, respuesta esperada, categoría y familia de plantilla.» «No modifiques el corpus silenciosamente.»
+- **S10** «Genera capturas de pantalla y proporciona los comandos exactos para que pueda probar personalmente la aplicación desde mi navegador.» «Utiliza una base de datos local o descartable. No modifiques producción.»
+- **S11** «Ejecuta las pruebas con Docker y Ollama reales.» «Comprueba autenticación, health checks, timeouts, validación de respuestas, concurrencia y recuperación ante fallos.» «La revisión externa bloqueada por HTTP 402 puede sustituirse por una revisión local del código y pruebas adicionales. No contrates servicios externos ni reintentes operaciones que requieran saldo.»
+- **S12** «Ejecuta los pilotos por separado, sin mantener Ollama u otros procesos innecesarios ocupando VRAM.» «Comprueba LoRA con Qwen3-0.6B y QLoRA con Qwen3-1.7B.» «No ejecutes el entrenamiento definitivo.»
+- **S13** «No amplíes por ahora el alcance funcional del proyecto. Prioriza la ejecución y validación de los componentes existentes.» «Conserva todas las evidencias y artefactos.» «No hagas push, merge, despliegue ni contratación de infraestructura.» «Detente en el punto de revisión previo al entrenamiento definitivo.»
+
 ## Tasks
 
-- T1 | S1, S7 | esquema, generación y auditoría v2 | `feat/ai-corpus-v2` | verificado: 6200 filas, 15 pruebas | `c02ba8f` y unidad de corpus
-- T2 | S2, S7 | benchmark controlado y resultados | `feat/ai-corpus-v2` | en curso | commit pendiente
-- T3 | S3, S7 | piloto y comparación con guarda de recursos | rama de piloto | pendiente | commit pendiente
+- T1 | S1, S7 | esquema, generación y auditoría v2 | `feat/ai-corpus-v2` | verificado: 6200 filas, 15 pruebas | `c02ba8f`, `79f0d94`
+- T2 | S2, S7, S8 | benchmark controlado y resultados | `feat/ai-corpus-v2` | matriz GPU/CPU lanzada como job-15; resultados por validar | runner `48e9022`
+- T3 | S3, S7, S12 | piloto y comparación con guarda de recursos | `feat/ai-training-smoke` | 21 pruebas offline; faltan las corridas CUDA y sus mediciones | `4b23e4e`
 - T4 | S4 | manifiesto y artefactos locales persistentes | laboratorio local ignorado | tres checkpoints v1 verificados; pilotos pendientes de archivar | `b9deec2`
-- T5 | S5, S7 | validación en navegador y guía | rama web del prototipo | pendiente | commit pendiente
-- T6 | S6, S7 | servicio de inferencia local aislado | rama de inferencia | pendiente | commit pendiente
+- T5 | S5, S7, S10 | validación en navegador y guía | `feat/ai-web-prototype` | script pasó análisis de sintaxis; sin corrida de navegador todavía | commit pendiente
+- T6 | S6, S7, S11 | servicio de inferencia local aislado | `feat/ai-inference-local` | 12 pruebas y verificación independiente con mock; faltan Docker/Ollama reales. No reintentar RDD `review-a321db6c2c2b845b` (HTTP 402) | `957c897`
+- T7 | S9, S13 | muestra estratificada y auditoría semántica sin modificar el corpus | `feat/ai-corpus-v2` | verificado: 160 filas únicas, 64/48/48, 0 holdout | unidad de auditoría
+- T8 | S7, S8–S13 | informe de decisión y registro de evidencias | `feat/ai-corpus-v2` | pendiente | commit pendiente
 
 ## Log
 
@@ -167,3 +176,87 @@ Al finalizar, presenta:
 Detente antes del entrenamiento prolongado, la evaluación final, el merge o el despliegue en producción.
 
 No inventes resultados ni declares completadas funcionalidades que únicamente se hayan preparado o simulado.
+
+**L2 — Validación experimental**
+
+# Continuación y validación experimental — TransPamplona AI
+
+Se aprueban los avances reportados. No amplíes por ahora el alcance funcional del proyecto. Prioriza la ejecución y validación de los componentes existentes.
+
+## 1. Finalización del benchmark
+
+- Espera la finalización de job-15.
+- Verifica la integridad de los 2.592 intentos previstos.
+- Identifica ejecuciones fallidas, incompletas o inválidas.
+- Presenta resultados comparativos por modelo, prompt, configuración de razonamiento y dispositivo.
+- Desglosa la exactitud por categoría y campo.
+- Presenta latencias p50 y p95, velocidad y consumo de memoria.
+- Conserva los resultados originales.
+- No evalúes el conjunto de prueba final.
+
+## 2. Auditoría semántica del corpus
+
+- Presenta la distribución de los 6.200 ejemplos entre categorías y particiones.
+- Selecciona una muestra estratificada de 160 ejemplos para revisión humana.
+- Incluye entrada, contexto, respuesta esperada, categoría y familia de plantilla.
+- Identifica posibles errores semánticos, ambigüedades y etiquetas inconsistentes.
+- No modifiques el corpus silenciosamente.
+
+## 3. Validación web real
+
+Una vez terminado el benchmark, ejecuta el prototipo con Chrome, PostgreSQL, FastAPI, React y Ollama reales.
+
+Verifica búsquedas, aclaraciones, contexto conversacional, disponibilidad, tarifas y manejo de errores.
+
+Genera capturas de pantalla y proporciona los comandos exactos para que pueda probar personalmente la aplicación desde mi navegador.
+
+Utiliza una base de datos local o descartable. No modifiques producción.
+
+## 4. Validación del servicio HTTP
+
+Ejecuta las pruebas con Docker y Ollama reales.
+
+Comprueba autenticación, health checks, timeouts, validación de respuestas, concurrencia y recuperación ante fallos.
+
+La revisión externa bloqueada por HTTP 402 puede sustituirse por una revisión local del código y pruebas adicionales. No contrates servicios externos ni reintentes operaciones que requieran saldo.
+
+## 5. Pilotos de entrenamiento
+
+Ejecuta los pilotos por separado, sin mantener Ollama u otros procesos innecesarios ocupando VRAM.
+
+Comprueba LoRA con Qwen3-0.6B y QLoRA con Qwen3-1.7B.
+
+Registra:
+
+- Parámetros entrenables.
+- Configuración efectiva del batch.
+- Longitud de secuencia.
+- Tiempo por paso.
+- Memoria asignada y reservada.
+- Consumo total de GPU.
+- Pérdidas de entrenamiento y validación.
+- Resultados del modelo base frente al adaptador.
+- Temperatura y estabilidad durante la ejecución.
+
+Establece un presupuesto limitado de pasos y tiempo.
+
+No ejecutes el entrenamiento definitivo.
+
+## 6. Informe de decisión
+
+Al finalizar, presenta una recomendación fundamentada sobre:
+
+- Modelo candidato para especialización.
+- Técnica de entrenamiento.
+- Viabilidad con la RTX 4050.
+- Tiempo estimado de entrenamiento.
+- Rendimiento esperado en CPU, diferenciando mediciones de estimaciones.
+- Estado real de la integración web.
+- Deficiencias pendientes del dataset.
+- Riesgos técnicos y posibles alternativas.
+
+Conserva todas las evidencias y artefactos.
+
+No hagas push, merge, despliegue ni contratación de infraestructura.
+
+Detente en el punto de revisión previo al entrenamiento definitivo.
