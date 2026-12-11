@@ -10,7 +10,7 @@ from subprocess import SubprocessError, check_output
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from ai.benchmark_v2 import PROMPTS, REFERENCE, score_v2, summarize_v2
+from ai.benchmark_v2 import REFERENCE, score_v2, summarize_v2
 from ai.training.smoke import MAX_LENGTH, SEED, digest
 from asistente.contrato_v2 import load_schema
 
@@ -22,7 +22,14 @@ WALL_LIMIT = 10 * 60
 VRAM_LIMIT = 5900
 TEMP_LIMIT = 84.0
 VAL_ROWS = 16
-PROMPT = PROMPTS["specialized"]
+PROMPT = (
+    "Extrae un objeto JSON de la última consulta de buses. Usa el historial sólo para referencias vigentes. "
+    "fecha es de salida (YYYY-MM-DD) y fecha_referencia es hoy en Bogotá. desde/hasta limitan la salida; "
+    "llegada_desde/llegada_hasta limitan la llegada (HH:MM). Tarifa máxima por silla. "
+    "No inventes datos: campos no solicitados en null; faltantes=[] salvo aclaracion. "
+    "Si falta un dato necesario, usa aclaracion y conserva lo conocido. Compras, cancelaciones ejecutables "
+    "y temas ajenos: fuera_de_dominio. No ejecutes acciones ni respondas fuera del JSON."
+)
 
 
 def inputs(root: Path, steps: int):
