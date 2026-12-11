@@ -31,10 +31,22 @@ El informe `live.json` compara las tarjetas visibles (ID, horario, tarifa y sill
 En la corrida `browser-v2` se usó Qwen3-1.7B preentrenado, la semilla descartable y la configuración local. La búsqueda mostró los primeros 8 viajes de la API pública con ID, hora, tarifa y sillas coincidentes. El límite de COP 30.000 por pasaje incluyó viajes y COP 29.999 no mostró salidas. No pasaron tres comprobaciones:
 
 - La consulta de horarios para un día devolvió 8 viajes donde PostgreSQL sólo tenía 4 para ese día; incluyó salidas de otro día.
-- El seguimiento para un grupo conservó la ruta pero devolvió viajes que no cumplían el mínimo de sillas.
+- El smoke inicial contó tarjetas visibles del turno anterior al evaluar el seguimiento. La repetición trazada separó los turnos: FastAPI recibió el historial y Ollama extrajo la ruta y 40 pasajeros, pero clasificó `consultar_politicas`; el validador devolvió `503` antes de buscar. No hubo tarjetas nuevas para evaluar contra el mínimo de sillas.
 - Ante un destino faltante apareció el aviso «El asistente no está disponible», no una aclaración. En una sonda separada con el mismo texto y cliente Ollama, el modelo produjo `consultar_horarios` con `destino=null` y `faltantes=["destino"]`, incompatible con v1: debía ser `aclaracion`. La sonda confirma ese modo de fallo, no captura la respuesta cruda de la sesión Chrome.
 
 En el proceso separado con negativa de conexión inyectada pasaron el aviso visible, la conservación del borrador y el enlace de búsqueda manual. El smoke terminó `live=1`, `unavailable=0`; no se modificó la aplicación para hacer pasar las pruebas. `live.json`, `unavailable.json`, seis PNG y los logs originales están en `.ai-lab/browser-v2/` del checkout principal. No es evidencia para habilitar la función en producción.
+
+### Diagnóstico con trazas de extremo a extremo
+
+Con la base descartable y la configuración real, la selección de tres casos fallidos quedó así:
+
+| Solicitud | En el límite del modelo y el backend | HTTP y efecto en Chrome |
+|---|---|---|
+| Horarios del `2026-12-11` | Consulta completa recibida; Qwen devolvió `fecha=null` con ruta correcta | `200`; el servicio buscó sin fecha y mostró 8 en vez de los 4 del día. |
+| «Para ese mismo trayecto, ¿hay cupo para 40 pasajeros?» | El turno anterior llegó en `historial`; ruta y `pasajeros=40` correctos, `consultar_politicas` incompatible | `503` antes de buscar; no se agregó ninguna tarjeta. |
+| Salidas de Pamplona sin saber destino | `consultar_horarios` con `destino=null` y `faltantes=["destino"]`; debía ser `aclaracion` | `503` antes de buscar, aviso y borrador conservado. |
+
+El origen observado es extracción o clasificación del modelo; no se observó pérdida de historial, normalización incorrecta posterior ni un fallo del filtro con una intención válida. Las seis pruebas de `tests/test_asistente.py` pasaron. La primera corrida trazada agotó la espera de `Page.loadEventFired` sin enviar el primer POST. La comprobación del navegador se corrigió para esperar el control de React de la navegación nueva y no contar tarjetas previas cuando falla un turno. El smoke sigue saliendo `live=1` (2/5) y `unavailable=0` (1/1), correctamente. Hay logs, capturas y comparaciones en `.ai-lab/diagnosis-post/browser-turn-isolated/`. Para repetir la captura, usá `AI_WEB_SMOKE_TRACE=1 bash ai/web_smoke/run.sh /ruta/nueva/absoluta`; sólo debe usarse con las consultas sintéticas de esta prueba, no con tráfico real. No se cambió el comportamiento del router ni el flag de producción.
 
 ### Probar en tu propio navegador
 

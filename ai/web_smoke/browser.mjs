@@ -52,24 +52,23 @@ try {
   }
   await cdp('Page.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let pageNumber = 0;
   async function open() {
-    const navigation = new Promise(resolve => {
-      function load(event) {
-        if (JSON.parse(event.data).method !== 'Page.loadEventFired') return;
-        ws.removeEventListener('message', load);
-        resolve();
+    // Wait for the new document's actual React control, not a global load event
+    // which can be delayed by unrelated assets or belong to a different loader.
+    const url = `${target}/asistente?smoke=${++pageNumber}`;
+    const { errorText } = await cdp('Page.navigate', { url });
+    if (errorText) throw new Error(errorText);
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      try {
+        if (await js(`location.href === ${JSON.stringify(url)} && !!document.querySelector('#consulta-asistente')`)) return;
+      } catch (error) {
+        if (!/context.*(destroyed|not find)|cannot find.*context|inspected target navigated/i.test(error.message)) throw error;
       }
-      ws.addEventListener('message', load);
-    });
-    await cdp('Page.navigate', { url: `${target}/asistente` });
-    await Promise.race([navigation, new Promise((_, reject) => setTimeout(() => reject(new Error('Page load timeout')), 15_000).unref())]);
-    await js(`new Promise((resolve, reject) => {
-      const ready = () => document.querySelector('#consulta-asistente');
-      if (ready()) return resolve();
-      const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Assistant flag disabled or app did not load')); }, 5000);
-      const observer = new MutationObserver(() => { if (ready()) { clearTimeout(timer); observer.disconnect(); resolve(); } });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
-    })`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error(`Assistant control did not mount in the new document: ${url}`);
   }
   async function ask(query) {
     return js(`new Promise((resolve, reject) => {
@@ -85,7 +84,7 @@ try {
         if (form.querySelector('[role=status]')) return;
         clearTimeout(timer);
         observer.disconnect();
-        const last = articles[articles.length - 1];
+        const last = articles.length > before ? articles[articles.length - 1] : undefined;
         resolve({ alert, value: input.value, text: last?.innerText,
           cards: [...(last?.querySelectorAll('li') || [])].map(li => ({ path: li.querySelector('a').pathname, text: li.innerText })) });
       });
@@ -131,6 +130,10 @@ try {
     assert.ok(trips.length > 8, 'Fixture must offer more than eight trips to exercise the cap');
     async function compare(query, predicate = () => true) {
       const result = await ask(query);
+      if (result.alert) {
+        assert.deepEqual(result.cards, [], 'A failed turn must not count earlier cards as its result');
+        throw new Error(`El turno no agregó resultados: ${result.alert}`);
+      }
       const expected = trips.filter(predicate).slice(0, 8);
       const paths = result.cards.map(card => card.path);
       assert.ok(expected.length, 'Fixture did not reach the case');
@@ -167,7 +170,8 @@ try {
     await evidence('clarification', async () => {
       await open();
       const result = await ask('¿Qué viajes salen de Pamplona? Todavía no sé a qué ciudad quiero ir.');
-      assert.match(result.text, /ciudad de llegada/);
+      if (result.alert) throw new Error(`No hubo aclaración: ${result.alert}`);
+      assert.match(result.text ?? '', /ciudad de llegada/);
       assert.deepEqual(result.cards, []);
       return { message: result.text };
     });

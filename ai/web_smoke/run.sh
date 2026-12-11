@@ -30,7 +30,11 @@ export ENVIRONMENT=local ASISTENTE_IA_LOCAL=1 SCHEDULER_ENABLED=0 SMTP_ENABLED=0
   "$python" -m alembic upgrade head
   "$python" scripts/seed_dev.py --diciembre-2026 --confirmar-base ai_browser_test
 ) > "$out/database.log" 2>&1
-PYTHONPATH="$PWD/backend/src" "$python" -m uvicorn main:app --host 127.0.0.1 --port "$API_PORT" --no-access-log > "$out/api-live.log" 2>&1 &
+if [[ "${AI_WEB_SMOKE_TRACE:-0}" == 1 ]]; then
+  PYTHONPATH="$PWD/backend/src" "$python" ai/web_smoke/trace_api.py > "$out/api-live.log" 2>&1 &
+else
+  PYTHONPATH="$PWD/backend/src" "$python" -m uvicorn main:app --host 127.0.0.1 --port "$API_PORT" --no-access-log > "$out/api-live.log" 2>&1 &
+fi
 backend_pid=$!
 export VITE_ASISTENTE_IA_LOCAL=1 VITE_PROXY_TARGET="http://127.0.0.1:$API_PORT"
 setsid bash -c 'cd frontend; exec npm run dev -- --host 127.0.0.1 --port "$UI_PORT" --strictPort' > "$out/vite.log" 2>&1 &
