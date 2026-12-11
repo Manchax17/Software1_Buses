@@ -1,0 +1,178 @@
+[
+  {
+    "key": "whisper-base",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "filename": "config.json",
+    "source_path": "config.json",
+    "repository_license": "mit",
+    "size": 2309,
+    "algorithm": "git-blob-sha1",
+    "digest": "867cf1a0fece1394e01d55e287ba2f09a577c046"
+  },
+  {
+    "key": "whisper-base",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "filename": "model.bin",
+    "source_path": "model.bin",
+    "repository_license": "mit",
+    "size": 145217532,
+    "algorithm": "sha256",
+    "digest": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"
+  },
+  {
+    "key": "whisper-base",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "filename": "tokenizer.json",
+    "source_path": "tokenizer.json",
+    "repository_license": "mit",
+    "size": 2203239,
+    "algorithm": "git-blob-sha1",
+    "digest": "7818adb6de9fa3064d3ff81226fdd675be1f6344"
+  },
+  {
+    "key": "whisper-base",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "filename": "vocabulary.txt",
+    "source_path": "vocabulary.txt",
+    "repository_license": "mit",
+    "size": 459861,
+    "algorithm": "git-blob-sha1",
+    "digest": "c9074644d9d1205686f16d411564729461324b75"
+  },
+  {
+    "key": "whisper-base",
+    "repo": "Systran/faster-whisper-base",
+    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "filename": "README.md",
+    "source_path": "README.md",
+    "repository_license": "mit",
+    "size": 1991,
+    "algorithm": "git-blob-sha1",
+    "digest": "cddfec65ffb3e3df45d2234f09f3d261bf9a9c0a"
+  },
+  {
+    "key": "whisper-small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "filename": "config.json",
+    "source_path": "config.json",
+    "repository_license": "mit",
+    "size": 2370,
+    "algorithm": "git-blob-sha1",
+    "digest": "e5047537059bd8f182d9ca64c470201585015187"
+  },
+  {
+    "key": "whisper-small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "filename": "model.bin",
+    "source_path": "model.bin",
+    "repository_license": "mit",
+    "size": 483546902,
+    "algorithm": "sha256",
+    "digest": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"
+  },
+  {
+    "key": "whisper-small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "filename": "tokenizer.json",
+    "source_path": "tokenizer.json",
+    "repository_license": "mit",
+    "size": 2203239,
+    "algorithm": "git-blob-sha1",
+    "digest": "7818adb6de9fa3064d3ff81226fdd675be1f6344"
+  },
+  {
+    "key": "whisper-small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "filename": "vocabulary.txt",
+    "source_path": "vocabulary.txt",
+    "repository_license": "mit",
+    "size": 459861,
+    "algorithm": "git-blob-sha1",
+    "digest": "c9074644d9d1205686f16d411564729461324b75"
+  },
+  {
+    "key": "whisper-small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "filename": "README.md",
+    "source_path": "README.md",
+    "repository_license": "mit",
+    "size": 1998,
+    "algorithm": "git-blob-sha1",
+    "digest": "16511f6106ead2fbc3a1480957a217c2661a5a98"
+  },
+  {
+    "key": "es_MX-ald-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "b955d4c0b44d917ff51af8cd5710545f874ccc54",
+    "filename": "es_MX-ald-medium.onnx",
+    "source_path": "es/es_MX/ald/medium/es_MX-ald-medium.onnx",
+    "repository_license": "mit",
+    "size": 63221984,
+    "algorithm": "sha256",
+    "digest": "6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10"
+  },
+  {
+    "key": "es_MX-ald-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "b955d4c0b44d917ff51af8cd5710545f874ccc54",
+    "filename": "es_MX-ald-medium.onnx.json",
+    "source_path": "es/es_MX/ald/medium/es_MX-ald-medium.onnx.json",
+    "repository_license": "mit",
+    "size": 6173,
+    "algorithm": "git-blob-sha1",
+    "digest": "18f809d146f02b128884259ae7bd1d3e3186fdf2"
+  },
+  {
+    "key": "es_MX-ald-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "b955d4c0b44d917ff51af8cd5710545f874ccc54",
+    "filename": "MODEL_CARD",
+    "source_path": "es/es_MX/ald/medium/MODEL_CARD",
+    "repository_license": "mit",
+    "size": 467,
+    "algorithm": "git-blob-sha1",
+    "digest": "c96192d4baec4213bb59ffa397531b5bbb7719a1"
+  },
+  {
+    "key": "es_ES-davefx-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "b955d4c0b44d917ff51af8cd5710545f874ccc54",
+    "filename": "es_ES-davefx-medium.onnx",
+    "source_path": "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx",
+    "repository_license": "mit",
+    "size": 63221984,
+    "algorithm": "sha256",
+    "digest": "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07"
+  },
+  {
+    "key": "es_ES-davefx-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "b955d4c0b44d917ff51af8cd5710545f874ccc54",
+    "filename": "es_ES-davefx-medium.onnx.json",
+    "source_path": "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json",
+    "repository_license": "mit",
+    "size": 6175,
+    "algorithm": "git-blob-sha1",
+    "digest": "ad50e483216781ad2393d17d941446320a8f97d4"
+  },
+  {
+    "key": "es_ES-davefx-medium",
+    "repo": "rhasspy/piper-voices",
+    "revision": "b955d4c0b44d917ff51af8cd5710545f874ccc54",
+    "filename": "MODEL_CARD",
+    "source_path": "es/es_ES/davefx/medium/MODEL_CARD",
+    "repository_license": "mit",
+    "size": 418,
+    "algorithm": "git-blob-sha1",
+    "digest": "bed1bd84630f673723d4b9bd4bd8b4b56729eef8"
+  }
+]

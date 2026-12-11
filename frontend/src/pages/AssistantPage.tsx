@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
+import { AssistantVoiceControls, useAssistantVoice, VoiceDiagnostic } from "../components/AssistantVoice";
 import { AssistantTechnicalError, consultAssistant, structuredAssistant, type AssistantDiagnostic, type AssistantTrace, type StructuredDiagnostic, type AssistantResponse } from "../lib/assistant";
 import { formatDateTime, formatMoney } from "../lib/format";
 
@@ -97,6 +98,9 @@ export function AssistantPage() {
   const [trace, setTrace] = useState<AssistantTrace>();
   const active = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [failureVoice, setFailureVoice] = useState<string>();
+  const voice = useAssistantVoice(setDraft, () => input.current?.focus());
+  const voiceBusy = voice.phase === "permission" || voice.phase === "recording" || voice.phase === "transcribing";
 
   useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
 
@@ -104,6 +108,8 @@ export function AssistantPage() {
     const old = active.current;
     active.current = null;
     old?.abort();
+    voice.reset();
+    setFailureVoice(undefined);
     setTurns([]);
     setDraft("");
     setPending(false);
@@ -116,6 +122,9 @@ export function AssistantPage() {
     event.preventDefault();
     const consulta = draft.trim();
     if (!consulta || active.current) return;
+    voice.cancelCapture();
+    voice.stopSpeaking();
+    setFailureVoice(undefined);
     const controller = new AbortController();
     active.current = controller;
     const requested = diagnosticAllowed && showDiagnostics;
@@ -130,9 +139,14 @@ export function AssistantPage() {
       if (requested) setTrace(respuesta.diagnostico);
       setTurns((previous) => [...previous, { consulta, respuesta }]);
       setDraft("");
+      if (respuesta.voz_token && voice.autoRef.current) void voice.speak(respuesta.voz_token);
     } catch (error) {
       if (active.current !== controller) return;
-      if (requested && error instanceof AssistantTechnicalError) setTrace(error.diagnostico);
+      if (error instanceof AssistantTechnicalError) {
+        if (requested) setTrace(error.diagnostico);
+        setFailureVoice(error.vozToken);
+        if (error.vozToken && voice.autoRef.current) void voice.speak(error.vozToken);
+      }
       setFailed(true);
     } finally {
       if (active.current === controller) {
@@ -166,12 +180,14 @@ export function AssistantPage() {
       {diagnosticAllowed && showDiagnostics && (trace ? ("componentes_ms" in trace ? <StructuredPanel trace={trace} /> : <DiagnosticPanel trace={trace} />) : (
         <p className="mt-2 text-sm text-muted">Enviá una consulta para ver sus etapas. La API debe tener habilitado el diagnóstico local.</p>
       ))}
+      {diagnosticAllowed && showDiagnostics && <VoiceDiagnostic voice={voice} />}
       <div className="mt-5 space-y-3" role="log" aria-label="Conversación" aria-live="polite">
         {turns.map(({ consulta, respuesta }, index) => (
           <article key={index} className="card space-y-3">
             <p className="break-words font-semibold text-navy-900">Vos: {consulta}</p>
             {respuesta.tipo && <p className="text-sm font-semibold text-brand-dark">{label(OUTCOMES, respuesta.tipo)}</p>}
             <p className="break-words">Asistente: {respuesta.mensaje}</p>
+            {voice.available && respuesta.voz_token && <button type="button" className="btn-secondary min-h-[44px]" disabled={voiceBusy} onClick={() => void voice.speak(respuesta.voz_token!)}>Escuchar respuesta</button>}
             <ul className="space-y-2">
               {respuesta.viajes.map((trip) => (
                 <li key={trip.id_viaje} className="rounded-md border border-line p-3">
@@ -187,6 +203,7 @@ export function AssistantPage() {
         ))}
       </div>
       <form aria-label="Consultar al asistente" className="card mt-5 space-y-3" onSubmit={send}>
+        <AssistantVoiceControls voice={voice} busy={pending} />
         <label className="label-field" htmlFor="consulta-asistente">Tu consulta</label>
         <input
           className="input-field"
@@ -201,6 +218,7 @@ export function AssistantPage() {
         />
         {pending && <p role="status">Consultando al asistente…</p>}
         {failed && <p role="alert" className="field-error">Error técnico. El asistente no está disponible. Podés volver a intentar o buscar viajes directamente.</p>}
+        {failed && voice.available && failureVoice && <button type="button" className="btn-secondary min-h-[44px]" disabled={voiceBusy} onClick={() => void voice.speak(failureVoice)}>Escuchar aviso de error</button>}
         <button type="submit" className="btn-primary" disabled={pending || !draft.trim()}>Enviar consulta</button>
       </form>
     </section>

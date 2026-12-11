@@ -2,6 +2,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
+
+import { assistantEnabled } from "../lib/assistant";
 import { z } from "zod";
 
 import {
@@ -167,6 +169,11 @@ export function HomePage() {
                 Elige tu silla
               </span>
             </div>
+            {assistantEnabled && (
+              <Link to="/asistente" className="btn-secondary mt-6 min-h-[44px]">
+                Usar el asistente de viajes
+              </Link>
+            )}
           </div>
         </div>
       </section>

@@ -1,0 +1,86 @@
+{
+  "engine": "piper",
+  "model": "es_MX-ald-medium",
+  "providers": [
+    "CPUExecutionProvider"
+  ],
+  "intra_op_threads": 4,
+  "inter_op_threads": 1,
+  "load": {
+    "wall_s": 0.2147012210007233,
+    "cpu_s": 0.275845,
+    "peak_rss_mib": 148.7265625
+  },
+  "summary": {
+    "p50_ms": 234.5540490023268,
+    "p95_ms": 309.22302700128057,
+    "cpu_s": 4.4675590000000005,
+    "wall_s": 1.1894901210071112,
+    "peak_rss_mib": 328.30078125,
+    "average_cores": 3.7558605330975188,
+    "rtf": 0.025530558077076458,
+    "clipped_samples": 12
+  },
+  "observations": [
+    {
+      "wall_s": 0.30922302700128057,
+      "cpu_s": 1.143247,
+      "peak_rss_mib": 326.24609375,
+      "duration_s": 11.551927437641723,
+      "sample_rate": 22050,
+      "clipped_samples": 2,
+      "id": "01_fecha_hora_precio",
+      "text": "Para la prueba de Pamplona a Cúcuta, la salida es el quince de diciembre de dos mil veintiséis, a las dos de la tarde. El precio por pasaje es de treinta mil pesos colombianos.",
+      "sha256": "373ea55af7a68c6add7372f7f6213f0b7b1c3635ea61c990f6ed236b4543309f",
+      "file": "listen-controlled/es_MX-ald-medium/01_fecha_hora_precio.wav"
+    },
+    {
+      "wall_s": 0.2345540490023268,
+      "cpu_s": 0.8898340000000005,
+      "peak_rss_mib": 327.42578125,
+      "duration_s": 9.880090702947847,
+      "sample_rate": 22050,
+      "clipped_samples": 2,
+      "id": "02_ciudades",
+      "text": "Podés consultar viajes de Ábrego a Ocaña, de Chitagá a Cácota y de Piedecuesta a Floridablanca. También podés buscar de Chinácota a Los Patios.",
+      "sha256": "0001fdf64dd3aa4c5bf4535f8fbde6e31b0333e989ce621c9bbd177966f7b12e",
+      "file": "listen-controlled/es_MX-ald-medium/02_ciudades.wav"
+    },
+    {
+      "wall_s": 0.2277918320032768,
+      "cpu_s": 0.8773369999999998,
+      "peak_rss_mib": 327.55078125,
+      "duration_s": 9.566621315192744,
+      "sample_rate": 22050,
+      "clipped_samples": 3,
+      "id": "03_horario_y_cupo",
+      "text": "La franja de salida es de ocho de la mañana a tres de la tarde. Encontré seis sillas disponibles. Consultar disponibilidad no reserva un asiento.",
+      "sha256": "9179095e620ab68c79645c6184551cf92a787e9623789bb0ca06b1acf17623ba",
+      "file": "listen-controlled/es_MX-ald-medium/03_horario_y_cupo.wav"
+    },
+    {
+      "wall_s": 0.17804055200031144,
+      "cpu_s": 0.6869680000000002,
+      "peak_rss_mib": 327.55078125,
+      "duration_s": 7.801904761904762,
+      "sample_rate": 22050,
+      "clipped_samples": 3,
+      "id": "04_aclaracion",
+      "text": "Me falta la ciudad de salida. ¿Querés viajar desde Bucaramanga o desde Girón? Podés decir la ciudad o escribirla.",
+      "sha256": "1a211bfc871076930cd7c03afd503034a8f84a1d49cc9f6bdeb0c3c530434e0a",
+      "file": "listen-controlled/es_MX-ald-medium/04_aclaracion.wav"
+    },
+    {
+      "wall_s": 0.23988066099991556,
+      "cpu_s": 0.8701730000000003,
+      "peak_rss_mib": 328.30078125,
+      "duration_s": 7.790294784580499,
+      "sample_rate": 22050,
+      "clipped_samples": 2,
+      "id": "05_mediodia_y_dinero",
+      "text": "La llegada es a mediodía. El presupuesto total del grupo es de noventa mil pesos colombianos, no noventa mil por persona.",
+      "sha256": "7cae79b1d20b7c314de254b64b144760b4c75f87ec9f47b1ec79cbacc057626c",
+      "file": "listen-controlled/es_MX-ald-medium/05_mediodia_y_dinero.wav"
+    }
+  ]
+}

@@ -1,0 +1,990 @@
+{
+  "engine": "faster-whisper",
+  "model": "small",
+  "device": "cpu",
+  "compute_type": "int8",
+  "load": {
+    "wall_s": 0.6336410819967568,
+    "cpu_s": 1.370799,
+    "peak_rss_mib": 621.4765625
+  },
+  "summary": {
+    "clean": {
+      "p50_ms": 1466.56945200084,
+      "p95_ms": 1752.6064999983646,
+      "cpu_s": 39.155190000000005,
+      "wall_s": 17.90245788799075,
+      "peak_rss_mib": 621.4765625,
+      "average_cores": 2.1871404611020435,
+      "cases": 12,
+      "wer": 0.3488372093023256,
+      "cer": 0.16624365482233502,
+      "semantic_cases": 3,
+      "regional_matches": 0,
+      "regional_cases": 3,
+      "slots": {
+        "origen": [
+          5,
+          11
+        ],
+        "destino": [
+          5,
+          11
+        ],
+        "fecha_relativa": [
+          4,
+          4
+        ],
+        "hora": [
+          1,
+          1
+        ],
+        "cupo": [
+          1,
+          2
+        ],
+        "fecha": [
+          1,
+          2
+        ],
+        "desde_estricto": [
+          0,
+          1
+        ],
+        "grupo": [
+          3,
+          4
+        ],
+        "presupuesto_unitario": [
+          0,
+          2
+        ],
+        "correccion_origen": [
+          0,
+          1
+        ],
+        "mantiene_fecha": [
+          1,
+          1
+        ],
+        "desde": [
+          1,
+          1
+        ],
+        "hasta": [
+          1,
+          1
+        ],
+        "llegada": [
+          1,
+          1
+        ],
+        "fecha_negada": [
+          1,
+          1
+        ],
+        "presupuesto_total": [
+          1,
+          1
+        ]
+      },
+      "rtf": 0.25249631020758534
+    },
+    "noise12": {
+      "p50_ms": 1416.2696190014685,
+      "p95_ms": 1547.8986270027235,
+      "cpu_s": 38.325203,
+      "wall_s": 16.86398593600825,
+      "peak_rss_mib": 621.4765625,
+      "average_cores": 2.272606437495149,
+      "cases": 12,
+      "wer": 0.3081395348837209,
+      "cer": 0.1814720812182741,
+      "semantic_cases": 1,
+      "regional_matches": 0,
+      "regional_cases": 3,
+      "slots": {
+        "origen": [
+          5,
+          11
+        ],
+        "destino": [
+          4,
+          11
+        ],
+        "fecha_relativa": [
+          2,
+          4
+        ],
+        "hora": [
+          0,
+          1
+        ],
+        "cupo": [
+          0,
+          2
+        ],
+        "fecha": [
+          2,
+          2
+        ],
+        "desde_estricto": [
+          0,
+          1
+        ],
+        "grupo": [
+          2,
+          4
+        ],
+        "presupuesto_unitario": [
+          1,
+          2
+        ],
+        "correccion_origen": [
+          0,
+          1
+        ],
+        "mantiene_fecha": [
+          1,
+          1
+        ],
+        "desde": [
+          1,
+          1
+        ],
+        "hasta": [
+          1,
+          1
+        ],
+        "llegada": [
+          1,
+          1
+        ],
+        "fecha_negada": [
+          1,
+          1
+        ],
+        "presupuesto_total": [
+          1,
+          1
+        ]
+      },
+      "rtf": 0.23784969923549387
+    },
+    "all": {
+      "p50_ms": 1433.2412209987524,
+      "p95_ms": 1628.471878997516,
+      "cpu_s": 77.480393,
+      "wall_s": 34.766443823999,
+      "peak_rss_mib": 621.4765625,
+      "average_cores": 2.2285970170614893,
+      "cases": 24,
+      "wer": 0.32848837209302323,
+      "cer": 0.17385786802030456,
+      "semantic_cases": 4,
+      "regional_matches": 0,
+      "regional_cases": 6,
+      "slots": {
+        "origen": [
+          10,
+          22
+        ],
+        "destino": [
+          9,
+          22
+        ],
+        "fecha_relativa": [
+          6,
+          8
+        ],
+        "hora": [
+          1,
+          2
+        ],
+        "cupo": [
+          1,
+          4
+        ],
+        "fecha": [
+          3,
+          4
+        ],
+        "desde_estricto": [
+          0,
+          2
+        ],
+        "grupo": [
+          5,
+          8
+        ],
+        "presupuesto_unitario": [
+          1,
+          4
+        ],
+        "correccion_origen": [
+          0,
+          2
+        ],
+        "mantiene_fecha": [
+          2,
+          2
+        ],
+        "desde": [
+          2,
+          2
+        ],
+        "hasta": [
+          2,
+          2
+        ],
+        "llegada": [
+          2,
+          2
+        ],
+        "fecha_negada": [
+          2,
+          2
+        ],
+        "presupuesto_total": [
+          2,
+          2
+        ]
+      },
+      "rtf": 0.2451730047215396
+    }
+  },
+  "observations": [
+    {
+      "id": "R01",
+      "condition": "clean",
+      "reference": "Parce, necesito ir desde Pamplona a Cúcuta mañana a las nueve de la mañana.",
+      "slots": {
+        "origen": "(?:desde|de) pamplona",
+        "destino": "(?:a|para) cucuta",
+        "fecha_relativa": "manana",
+        "hora": "(?:nueve|9) de la manana|0?9:00"
+      },
+      "regional": "parce",
+      "file": "R01-clean.wav",
+      "sha256": "d83a509afd205d7ad7f0044da74a9849e8508c6d9cda7a2f955822613fad72d5",
+      "duration_s": 5.742857142857143,
+      "wall_s": 1.6284718789975159,
+      "cpu_s": 3.289724,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Parse, necesito irles de Pamplona a cúcuta mañana a las nueve de la mañana.",
+      "word_errors": 3,
+      "words": 14,
+      "char_errors": 2,
+      "chars": 60,
+      "observed_slots": {
+        "origen": true,
+        "destino": true,
+        "fecha_relativa": true,
+        "hora": true
+      },
+      "semantic_all": true,
+      "regional_match": false
+    },
+    {
+      "id": "R01",
+      "condition": "noise12",
+      "reference": "Parce, necesito ir desde Pamplona a Cúcuta mañana a las nueve de la mañana.",
+      "slots": {
+        "origen": "(?:desde|de) pamplona",
+        "destino": "(?:a|para) cucuta",
+        "fecha_relativa": "manana",
+        "hora": "(?:nueve|9) de la manana|0?9:00"
+      },
+      "regional": "parce",
+      "file": "R01-noise12.wav",
+      "sha256": "95a8062ce17a1619f21f85161189f3f83e494a790df53179a2625c10bcae37a9",
+      "duration_s": 5.742857142857143,
+      "wall_s": 1.4676215860017692,
+      "cpu_s": 3.195601,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Parse, necesito ir desde Pamplona a cúcuta maya a las nueve de la maya",
+      "word_errors": 3,
+      "words": 14,
+      "char_errors": 7,
+      "chars": 60,
+      "observed_slots": {
+        "origen": true,
+        "destino": true,
+        "fecha_relativa": false,
+        "hora": false
+      },
+      "semantic_all": false,
+      "regional_match": false
+    },
+    {
+      "id": "R02",
+      "condition": "clean",
+      "reference": "Sumercé, de Ábrego a Ocaña hoy, que queden al menos seis sillas.",
+      "slots": {
+        "origen": "de abrego",
+        "destino": "a ocana",
+        "fecha_relativa": "hoy",
+        "cupo": "al menos (?:seis|6) sillas"
+      },
+      "regional": "sumerce",
+      "file": "R02-clean.wav",
+      "sha256": "21a90068c8f17a53fe62f9cb87208f47ce1a3d7d51eb5bb4f9d0062cb5ef9a1f",
+      "duration_s": 4.399591836734694,
+      "wall_s": 1.402616023999144,
+      "cpu_s": 3.179461999999999,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "¡Su mercé, le ha relojado caña hoy, que queden al menos seis sillas!",
+      "word_errors": 6,
+      "words": 12,
+      "char_errors": 6,
+      "chars": 50,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "fecha_relativa": true,
+        "cupo": true
+      },
+      "semantic_all": false,
+      "regional_match": false
+    },
+    {
+      "id": "R02",
+      "condition": "noise12",
+      "reference": "Sumercé, de Ábrego a Ocaña hoy, que queden al menos seis sillas.",
+      "slots": {
+        "origen": "de abrego",
+        "destino": "a ocana",
+        "fecha_relativa": "hoy",
+        "cupo": "al menos (?:seis|6) sillas"
+      },
+      "regional": "sumerce",
+      "file": "R02-noise12.wav",
+      "sha256": "eb7e02902227828016b2c9e5d80fbc90ec62ffc02b0eadcd77a0c9391d1e5c1f",
+      "duration_s": 4.399591836734694,
+      "wall_s": 1.3145040839990543,
+      "cpu_s": 2.874774000000002,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Sumerse de Alenokaya hoy, que queden al menos seis días.",
+      "word_errors": 5,
+      "words": 12,
+      "char_errors": 11,
+      "chars": 50,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "fecha_relativa": true,
+        "cupo": false
+      },
+      "semantic_all": false,
+      "regional_match": false
+    },
+    {
+      "id": "R03",
+      "condition": "clean",
+      "reference": "Desde Chitagá hacia Cácota el dieciséis de diciembre, después de las dos de la tarde.",
+      "slots": {
+        "origen": "desde chitaga",
+        "destino": "hacia cacota",
+        "fecha": "(?:dieciseis|16) de diciembre|16/12",
+        "desde_estricto": "despues de (?:las )?(?:dos de la tarde|14:00|2 pm)"
+      },
+      "regional": null,
+      "file": "R03-clean.wav",
+      "sha256": "8a585745f368be2a79f046c6906757e48e05a979f26a715f16e9f8079eaab911",
+      "duration_s": 6.376281179138322,
+      "wall_s": 1.7526064999983646,
+      "cpu_s": 3.5796470000000014,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Vesnechita ya asi a cacotar el niez y seisne mi siembre, Vesne las nosne la tarde.",
+      "word_errors": 13,
+      "words": 15,
+      "char_errors": 20,
+      "chars": 69,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "fecha": false,
+        "desde_estricto": false
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R03",
+      "condition": "noise12",
+      "reference": "Desde Chitagá hacia Cácota el dieciséis de diciembre, después de las dos de la tarde.",
+      "slots": {
+        "origen": "desde chitaga",
+        "destino": "hacia cacota",
+        "fecha": "(?:dieciseis|16) de diciembre|16/12",
+        "desde_estricto": "despues de (?:las )?(?:dos de la tarde|14:00|2 pm)"
+      },
+      "regional": null,
+      "file": "R03-noise12.wav",
+      "sha256": "84d41c7825c1191a809a21f88484d401d505ff507da2ef5173a9b0c58622c209",
+      "duration_s": 6.376281179138322,
+      "wall_s": 1.4288259389977611,
+      "cpu_s": 3.391985000000002,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Veste Chita, ya se ha cacotado el 16 de diciembre, después de las horas de la tarde.",
+      "word_errors": 8,
+      "words": 15,
+      "char_errors": 19,
+      "chars": 69,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "fecha": true,
+        "desde_estricto": false
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R04",
+      "condition": "clean",
+      "reference": "Necesito buscar desde Bucaramanga a Girón, somos seis y máximo treinta y cinco mil pesos por pasaje.",
+      "slots": {
+        "origen": "desde bucaramanga",
+        "destino": "a giron",
+        "grupo": "somos (?:seis|6)",
+        "presupuesto_unitario": "(?:treinta y cinco mil|35[.,]?000)(?: pesos)? por pasaje"
+      },
+      "regional": null,
+      "file": "R04-clean.wav",
+      "sha256": "67c1da1936aad9963343d640b2e1444e3f39dcd78ce706b220a3c391831f0c46",
+      "duration_s": 6.776916099773243,
+      "wall_s": 1.4580659240018576,
+      "cpu_s": 3.230921000000002,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Necesito buscarles de Bucaramanga a Giron, somos 6 y máximo 35 mil pesos por pasaje.",
+      "word_errors": 6,
+      "words": 17,
+      "char_errors": 18,
+      "chars": 82,
+      "observed_slots": {
+        "origen": false,
+        "destino": true,
+        "grupo": true,
+        "presupuesto_unitario": false
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R04",
+      "condition": "noise12",
+      "reference": "Necesito buscar desde Bucaramanga a Girón, somos seis y máximo treinta y cinco mil pesos por pasaje.",
+      "slots": {
+        "origen": "desde bucaramanga",
+        "destino": "a giron",
+        "grupo": "somos (?:seis|6)",
+        "presupuesto_unitario": "(?:treinta y cinco mil|35[.,]?000)(?: pesos)? por pasaje"
+      },
+      "regional": null,
+      "file": "R04-noise12.wav",
+      "sha256": "1a43f60b445c0c51328fe81832bd58af50a9aa17aae1a259429bc3ddae077b98",
+      "duration_s": 6.776916099773243,
+      "wall_s": 1.3965479110011074,
+      "cpu_s": 3.176452999999995,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Necesito buscar desde Bucamanga a Giron, somos 6 y máximo 35.000 pesos por pasaje.",
+      "word_errors": 6,
+      "words": 17,
+      "char_errors": 22,
+      "chars": 82,
+      "observed_slots": {
+        "origen": false,
+        "destino": true,
+        "grupo": true,
+        "presupuesto_unitario": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R05",
+      "condition": "clean",
+      "reference": "El quince de diciembre de dos mil veintiséis, de Pamplona hacia Cúcuta.",
+      "slots": {
+        "fecha": "(?:quince|15) de diciembre (?:de |del )?(?:dos mil veintiseis|2026)|15/12/2026",
+        "origen": "de pamplona",
+        "destino": "hacia cucuta"
+      },
+      "regional": null,
+      "file": "R05-clean.wav",
+      "sha256": "f759a4af29aeb892ed78588bd41144aa0c4dda0e4c75ed4aed0c7f6d3b0e0bbe",
+      "duration_s": 5.408390022675737,
+      "wall_s": 1.3313588229975721,
+      "cpu_s": 2.9158730000000013,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "El 15 de diciembre de 2026, de Pamplona hacia Cúcuta.",
+      "word_errors": 4,
+      "words": 12,
+      "char_errors": 22,
+      "chars": 58,
+      "observed_slots": {
+        "fecha": true,
+        "origen": true,
+        "destino": true
+      },
+      "semantic_all": true,
+      "regional_match": null
+    },
+    {
+      "id": "R05",
+      "condition": "noise12",
+      "reference": "El quince de diciembre de dos mil veintiséis, de Pamplona hacia Cúcuta.",
+      "slots": {
+        "fecha": "(?:quince|15) de diciembre (?:de |del )?(?:dos mil veintiseis|2026)|15/12/2026",
+        "origen": "de pamplona",
+        "destino": "hacia cucuta"
+      },
+      "regional": null,
+      "file": "R05-noise12.wav",
+      "sha256": "5922d3273145801de1d8fd75431d7bddd7fa767ebed7c6be12705e577c5fd905",
+      "duration_s": 5.408390022675737,
+      "wall_s": 1.2432305740003358,
+      "cpu_s": 2.948438999999997,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "El 15 de diciembre de 2026, de Pamplona hacia Cúcuta.",
+      "word_errors": 4,
+      "words": 12,
+      "char_errors": 22,
+      "chars": 58,
+      "observed_slots": {
+        "fecha": true,
+        "origen": true,
+        "destino": true
+      },
+      "semantic_all": true,
+      "regional_match": null
+    },
+    {
+      "id": "R06",
+      "condition": "clean",
+      "reference": "Mi esposa, mis dos hijos y yo viajamos de Cúcuta a Pamplona pasado mañana.",
+      "slots": {
+        "grupo": "mi esposa[, ]+mis (?:dos|2) hijos y yo",
+        "origen": "de cucuta",
+        "destino": "a pamplona",
+        "fecha_relativa": "pasado manana"
+      },
+      "regional": null,
+      "file": "R06-clean.wav",
+      "sha256": "bea983842c8a30e726e75e436cb2712d9d9dba4280cb31a7c78f44564c88764f",
+      "duration_s": 5.136054421768708,
+      "wall_s": 1.4245379280000634,
+      "cpu_s": 3.203076000000003,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Mi esposa, mis dos hijos y yo viajamos de cúcuta a Pamploa pasado mañana.",
+      "word_errors": 1,
+      "words": 14,
+      "char_errors": 1,
+      "chars": 59,
+      "observed_slots": {
+        "grupo": true,
+        "origen": true,
+        "destino": false,
+        "fecha_relativa": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R06",
+      "condition": "noise12",
+      "reference": "Mi esposa, mis dos hijos y yo viajamos de Cúcuta a Pamplona pasado mañana.",
+      "slots": {
+        "grupo": "mi esposa[, ]+mis (?:dos|2) hijos y yo",
+        "origen": "de cucuta",
+        "destino": "a pamplona",
+        "fecha_relativa": "pasado manana"
+      },
+      "regional": null,
+      "file": "R06-noise12.wav",
+      "sha256": "75f539ab6c677c88315fdc1d95a9dfceb87f0b917ed6f2091ef764b863a57bb3",
+      "duration_s": 5.136054421768708,
+      "wall_s": 1.3091099570010556,
+      "cpu_s": 3.1878619999999955,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Mi esposa, mis hijos y yo viajamos de cúcuta a Pamplona pasado mañana.",
+      "word_errors": 1,
+      "words": 14,
+      "char_errors": 3,
+      "chars": 59,
+      "observed_slots": {
+        "grupo": false,
+        "origen": true,
+        "destino": true,
+        "fecha_relativa": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R07",
+      "condition": "clean",
+      "reference": "Pille, quiero ir pa Ocaña desde Ábrego, con tope de veintinueve mil pesos por persona.",
+      "slots": {
+        "origen": "desde abrego",
+        "destino": "(?:pa|para|a)[\\x27 ]+ocana",
+        "presupuesto_unitario": "(?:veintinueve mil|29[.,]?000)(?: pesos)? por persona"
+      },
+      "regional": "pille",
+      "file": "R07-clean.wav",
+      "sha256": "e67088e36b0f85a57ea7a685677866aa69339d43275c2be0451e663de442fe06",
+      "duration_s": 6.771428571428571,
+      "wall_s": 1.3750958599994192,
+      "cpu_s": 3.251525000000001,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Yye, quiero ir pa' o callanes le hablo, con tope de 29 mil pesos por persona.",
+      "word_errors": 6,
+      "words": 15,
+      "char_errors": 23,
+      "chars": 69,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "presupuesto_unitario": false
+      },
+      "semantic_all": false,
+      "regional_match": false
+    },
+    {
+      "id": "R07",
+      "condition": "noise12",
+      "reference": "Pille, quiero ir pa Ocaña desde Ábrego, con tope de veintinueve mil pesos por persona.",
+      "slots": {
+        "origen": "desde abrego",
+        "destino": "(?:pa|para|a)[\\x27 ]+ocana",
+        "presupuesto_unitario": "(?:veintinueve mil|29[.,]?000)(?: pesos)? por persona"
+      },
+      "regional": "pille",
+      "file": "R07-noise12.wav",
+      "sha256": "74660c6959e67247d123a77a93bc993e02137614297304174d999d92de12203e",
+      "duration_s": 6.771428571428571,
+      "wall_s": 1.4612431210007344,
+      "cpu_s": 3.3228560000000016,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Y yeh, quiero ir pa' o callar este alelo, con tope de 29 mil pesos por persona.",
+      "word_errors": 7,
+      "words": 15,
+      "char_errors": 23,
+      "chars": 69,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "presupuesto_unitario": false
+      },
+      "semantic_all": false,
+      "regional_match": false
+    },
+    {
+      "id": "R08",
+      "condition": "clean",
+      "reference": "Perdón, quise decir desde Ocaña, no desde Ábrego. Mantené la fecha.",
+      "slots": {
+        "correccion_origen": "desde ocana[, .]+no desde abrego",
+        "mantiene_fecha": "mantene la fecha"
+      },
+      "regional": null,
+      "file": "R08-clean.wav",
+      "sha256": "5a0f6a6a2e084c1785e56e50f06a46346059a5478240f0e605c8e49d04eb0093",
+      "duration_s": 5.211972789115646,
+      "wall_s": 1.5476187109998136,
+      "cpu_s": 3.301442999999999,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Perdón, quise decirles no calla, no les le haremos, mantene la fecha.",
+      "word_errors": 6,
+      "words": 11,
+      "char_errors": 11,
+      "chars": 53,
+      "observed_slots": {
+        "correccion_origen": false,
+        "mantiene_fecha": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R08",
+      "condition": "noise12",
+      "reference": "Perdón, quise decir desde Ocaña, no desde Ábrego. Mantené la fecha.",
+      "slots": {
+        "correccion_origen": "desde ocana[, .]+no desde abrego",
+        "mantiene_fecha": "mantene la fecha"
+      },
+      "regional": null,
+      "file": "R08-noise12.wav",
+      "sha256": "ddd52599e79b4dc1502286c5a28c365a2c2391e12823856546aa039926b0b5a2",
+      "duration_s": 5.211972789115646,
+      "wall_s": 1.367337422001583,
+      "cpu_s": 3.1033729999999977,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Perdón, quise decir desde lo calla, no desde algo, mantene la fecha.",
+      "word_errors": 3,
+      "words": 11,
+      "char_errors": 6,
+      "chars": 53,
+      "observed_slots": {
+        "correccion_origen": false,
+        "mantiene_fecha": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R09",
+      "condition": "clean",
+      "reference": "Entre las ocho de la mañana y las tres de la tarde, desde Pamplona a Cúcuta.",
+      "slots": {
+        "origen": "desde pamplona",
+        "destino": "a cucuta",
+        "desde": "(?:ocho|8) de la manana|0?8:00",
+        "hasta": "(?:tres|3) de la tarde|15:00"
+      },
+      "regional": null,
+      "file": "R09-clean.wav",
+      "sha256": "a661997052c3a3d2f24ef91d3ffe02e6306e7c0bfd88188dfed024db0a8344a9",
+      "duration_s": 5.371383219954649,
+      "wall_s": 1.555448693998187,
+      "cpu_s": 3.160976000000005,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "entre las ocho de la mañana y las tres de la tarde, desde Pamplona a Cúcuta.",
+      "word_errors": 0,
+      "words": 16,
+      "char_errors": 0,
+      "chars": 59,
+      "observed_slots": {
+        "origen": true,
+        "destino": true,
+        "desde": true,
+        "hasta": true
+      },
+      "semantic_all": true,
+      "regional_match": null
+    },
+    {
+      "id": "R09",
+      "condition": "noise12",
+      "reference": "Entre las ocho de la mañana y las tres de la tarde, desde Pamplona a Cúcuta.",
+      "slots": {
+        "origen": "desde pamplona",
+        "destino": "a cucuta",
+        "desde": "(?:ocho|8) de la manana|0?8:00",
+        "hasta": "(?:tres|3) de la tarde|15:00"
+      },
+      "regional": null,
+      "file": "R09-noise12.wav",
+      "sha256": "c503d7b04aa1acd06f45213a927a39ab277238b694cce7a6978a4d7cb4a48624",
+      "duration_s": 5.371383219954649,
+      "wall_s": 1.415369965001446,
+      "cpu_s": 3.187131000000008,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "entre las ocho de la mañana y las tres de la tarde, desde Pamplona Cúcuta.",
+      "word_errors": 1,
+      "words": 16,
+      "char_errors": 1,
+      "chars": 59,
+      "observed_slots": {
+        "origen": true,
+        "destino": false,
+        "desde": true,
+        "hasta": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R10",
+      "condition": "clean",
+      "reference": "Para Floridablanca desde Piedecuesta, tres adultos y dos niños, pero mínimo ocho cupos libres.",
+      "slots": {
+        "origen": "desde piedecuesta",
+        "destino": "para floridablanca",
+        "grupo": "(?:tres|3) adultos y (?:dos|2) ninos",
+        "cupo": "minimo (?:ocho|8) cupos libres"
+      },
+      "regional": null,
+      "file": "R10-clean.wav",
+      "sha256": "4bd7f8db717d7d4d72a09278abd670b230272f806b8d445edb4029b37f7da0b6",
+      "duration_s": 6.422766439909297,
+      "wall_s": 1.4750729799998226,
+      "cpu_s": 3.384090999999998,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Para Florina Blancanes le tiene cuesta, tres anultos y dos niños, pero mínimo ocho cubos libres.",
+      "word_errors": 7,
+      "words": 14,
+      "char_errors": 7,
+      "chars": 78,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "grupo": false,
+        "cupo": false
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R10",
+      "condition": "noise12",
+      "reference": "Para Floridablanca desde Piedecuesta, tres adultos y dos niños, pero mínimo ocho cupos libres.",
+      "slots": {
+        "origen": "desde piedecuesta",
+        "destino": "para floridablanca",
+        "grupo": "(?:tres|3) adultos y (?:dos|2) ninos",
+        "cupo": "minimo (?:ocho|8) cupos libres"
+      },
+      "regional": null,
+      "file": "R10-noise12.wav",
+      "sha256": "2203004547b348281471bb1f077ac78bb2ce8aef889ee86c8ee91571691c010f",
+      "duration_s": 6.422766439909297,
+      "wall_s": 1.495127476999187,
+      "cpu_s": 3.344206000000007,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Para Florida Blanca este pie de cuesta, tres abultos y dos niños, pero mínimo ocho cubos libres.",
+      "word_errors": 8,
+      "words": 14,
+      "char_errors": 4,
+      "chars": 78,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "grupo": false,
+        "cupo": false
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R11",
+      "condition": "clean",
+      "reference": "¿Sale algún bus de Chinácota hacia Los Patios mañana? Necesito llegar antes del mediodía.",
+      "slots": {
+        "origen": "de chinacota",
+        "destino": "hacia los patios",
+        "fecha_relativa": "manana",
+        "llegada": "llegar antes del medio ?dia"
+      },
+      "regional": null,
+      "file": "R11-clean.wav",
+      "sha256": "b937af2b8afd96ef0282693dea15125eef5145cbc177a7eaac9cb5ebc336b936",
+      "duration_s": 6.931609977324263,
+      "wall_s": 1.4376565029997437,
+      "cpu_s": 3.343429999999998,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "¿Sale algún bus de China que hacía los patios mañana? Necesito llegar antes del medio día.",
+      "word_errors": 4,
+      "words": 14,
+      "char_errors": 4,
+      "chars": 73,
+      "observed_slots": {
+        "origen": false,
+        "destino": true,
+        "fecha_relativa": true,
+        "llegada": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R11",
+      "condition": "noise12",
+      "reference": "¿Sale algún bus de Chinácota hacia Los Patios mañana? Necesito llegar antes del mediodía.",
+      "slots": {
+        "origen": "de chinacota",
+        "destino": "hacia los patios",
+        "fecha_relativa": "manana",
+        "llegada": "llegar antes del medio ?dia"
+      },
+      "regional": null,
+      "file": "R11-noise12.wav",
+      "sha256": "255071eec189a8b2d77cb66e294fb04169498512bcf8eff180249222721ba9d0",
+      "duration_s": 6.931609977324263,
+      "wall_s": 1.417169273001491,
+      "cpu_s": 3.2516279999999966,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "Sale algún bus de Chiakotasi a los Patios Maia, necesito llegar antes del mediodía.",
+      "word_errors": 3,
+      "words": 14,
+      "char_errors": 8,
+      "chars": 73,
+      "observed_slots": {
+        "origen": false,
+        "destino": false,
+        "fecha_relativa": false,
+        "llegada": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R12",
+      "condition": "clean",
+      "reference": "De Málaga a Bucaramanga, no antes del miércoles, y con noventa mil pesos en total para los cuatro.",
+      "slots": {
+        "origen": "de malaga",
+        "destino": "a bucaramanga",
+        "fecha_negada": "no antes del miercoles",
+        "grupo": "para los (?:cuatro|4)",
+        "presupuesto_total": "(?:noventa mil|90[.,]?000) pesos en total"
+      },
+      "regional": null,
+      "file": "R12-clean.wav",
+      "sha256": "9da91a8857f447ea7d00eeb2a31a3a9868ebfafb8c10a728cb5a6445641dc52e",
+      "duration_s": 6.352607709750567,
+      "wall_s": 1.5139080619992455,
+      "cpu_s": 3.315021999999999,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "de Malaga Bucaramanga, no antes del miércoles, y con 90.000 pesos en total para los 4.",
+      "word_errors": 4,
+      "words": 18,
+      "char_errors": 17,
+      "chars": 78,
+      "observed_slots": {
+        "origen": true,
+        "destino": false,
+        "fecha_negada": true,
+        "grupo": true,
+        "presupuesto_total": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    },
+    {
+      "id": "R12",
+      "condition": "noise12",
+      "reference": "De Málaga a Bucaramanga, no antes del miércoles, y con noventa mil pesos en total para los cuatro.",
+      "slots": {
+        "origen": "de malaga",
+        "destino": "a bucaramanga",
+        "fecha_negada": "no antes del miercoles",
+        "grupo": "para los (?:cuatro|4)",
+        "presupuesto_total": "(?:noventa mil|90[.,]?000) pesos en total"
+      },
+      "regional": null,
+      "file": "R12-noise12.wav",
+      "sha256": "7ef8122f1d0f9cd7666f02fc5c0bd2fe007db8b684a1c08def2f80a5a519da6a",
+      "duration_s": 6.352607709750567,
+      "wall_s": 1.5478986270027235,
+      "cpu_s": 3.3408950000000033,
+      "peak_rss_mib": 621.4765625,
+      "transcript": "de Málaga Bucaramanga, no antes del miércoles, y con 90.000 pesos en total para los 4.",
+      "word_errors": 4,
+      "words": 18,
+      "char_errors": 17,
+      "chars": 78,
+      "observed_slots": {
+        "origen": true,
+        "destino": false,
+        "fecha_negada": true,
+        "grupo": true,
+        "presupuesto_total": true
+      },
+      "semantic_all": false,
+      "regional_match": null
+    }
+  ]
+}

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from asistente import local_enabled
 from asistente.diagnostico import diagnostico_local
 from asistente.router import BOGOTA, _ERROR, _NO_ACTION, _SCOPE, _explicit_outcome
+from asistente.voz.router import response_ticket
 from compartido.config import settings
 from compartido.database import get_session
 
@@ -65,6 +66,8 @@ async def consult(data: Turn, request: Request, session: Annotated[AsyncSession,
             result = Answer(tipo=kind, mensaje=message, viajes=cards or [], estado=state)
         if show:
             result.diagnostico = trace
+        if ticket := response_ticket(request, message, cards):
+            result.voz_token = ticket
         return result
 
     try:
@@ -126,4 +129,9 @@ async def consult(data: Turn, request: Request, session: Annotated[AsyncSession,
         trace.motivo = "inferencia_no_disponible"
     except SQLAlchemyError:
         trace.motivo = "base_datos"
-    raise HTTPException(503, {"mensaje": _ERROR, "diagnostico": trace.model_dump()} if show else _ERROR)
+    details = {"mensaje": _ERROR}
+    if show:
+        details["diagnostico"] = trace.model_dump()
+    if ticket := response_ticket(request, _ERROR, []):
+        details["voz_token"] = ticket
+    raise HTTPException(503, details if len(details) > 1 else _ERROR)

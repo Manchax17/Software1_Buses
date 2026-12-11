@@ -78,3 +78,4 @@ class Answer(Closed):
     viajes: list[ViajeAsistente] = Field(default_factory=list)
     estado: State | None = None
     diagnostico: Trace | None = None
+    voz_token: str | None = None

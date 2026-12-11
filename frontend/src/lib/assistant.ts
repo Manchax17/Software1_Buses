@@ -47,10 +47,11 @@ export interface AssistantResponse {
   viajes: AssistantTrip[];
   diagnostico?: AssistantTrace;
   estado?: AssistantState | null;
+  voz_token?: string;
 }
 
 export class AssistantTechnicalError extends Error {
-  constructor(readonly diagnostico?: AssistantTrace) {
+  constructor(readonly diagnostico?: AssistantTrace, readonly vozToken?: string) {
     super("No se pudo consultar el asistente");
   }
 }
@@ -70,11 +71,13 @@ export async function consultAssistant(consulta: string, historial: string[], op
   });
   if (!response.ok) {
     let diagnostico: AssistantTrace | undefined;
-    if (options.diagnostico && response.status === 503) {
+    let vozToken: string | undefined;
+    if ((options.diagnostico || structured) && response.status === 503) {
       const body = await response.json().catch(() => null);
-      diagnostico = body?.detail?.diagnostico;
+      if (options.diagnostico) diagnostico = body?.detail?.diagnostico;
+      if (structured && typeof body?.detail?.voz_token === "string") vozToken = body.detail.voz_token;
     }
-    throw new AssistantTechnicalError(diagnostico);
+    throw new AssistantTechnicalError(diagnostico, vozToken);
   }
   return response.json();
 }
