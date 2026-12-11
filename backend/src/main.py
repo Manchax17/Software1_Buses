@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from asistente import local_enabled
 from cancelaciones.router import router as cancelaciones_router
 from compartido.config import settings
 from compartido.database import dispose_engine
@@ -60,6 +61,14 @@ app.include_router(pagos_router, prefix=settings.api_prefix)
 app.include_router(wompi_router, prefix=settings.api_prefix)
 app.include_router(wompi_admin_router, prefix=settings.api_prefix)
 app.include_router(cancelaciones_router, prefix=settings.api_prefix)
+
+if local_enabled(settings.environment):
+    from asistente.router import router as asistente_router
+
+    from asistente.harness.router import router as harness_router
+
+    app.include_router(asistente_router, prefix=settings.api_prefix)
+    app.include_router(harness_router, prefix=settings.api_prefix)
 
 
 @app.get("/", tags=["raíz"], summary="Metadatos de la API")
