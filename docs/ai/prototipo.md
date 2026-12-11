@@ -32,7 +32,7 @@ En la corrida `browser-v2` se usó Qwen3-1.7B preentrenado, la semilla descartab
 
 - La consulta de horarios para un día devolvió 8 viajes donde PostgreSQL sólo tenía 4 para ese día; incluyó salidas de otro día.
 - El seguimiento para un grupo conservó la ruta pero devolvió viajes que no cumplían el mínimo de sillas.
-- Ante un destino faltante apareció el aviso «El asistente no está disponible», no una aclaración. La captura demuestra el aviso; no identifica si falló la conexión o si el motor devolvió una intención inválida.
+- Ante un destino faltante apareció el aviso «El asistente no está disponible», no una aclaración. En una sonda separada con el mismo texto y cliente Ollama, el modelo produjo `consultar_horarios` con `destino=null` y `faltantes=["destino"]`, incompatible con v1: debía ser `aclaracion`. La sonda confirma ese modo de fallo, no captura la respuesta cruda de la sesión Chrome.
 
 En el proceso separado con negativa de conexión inyectada pasaron el aviso visible, la conservación del borrador y el enlace de búsqueda manual. El smoke terminó `live=1`, `unavailable=0`; no se modificó la aplicación para hacer pasar las pruebas. `live.json`, `unavailable.json`, seis PNG y los logs originales están en `.ai-lab/browser-v2/` del checkout principal. No es evidencia para habilitar la función en producción.
 
