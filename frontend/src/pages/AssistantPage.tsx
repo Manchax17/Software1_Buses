@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
-import { AssistantTechnicalError, consultAssistant, type AssistantDiagnostic, type AssistantResponse } from "../lib/assistant";
+import { AssistantTechnicalError, consultAssistant, structuredAssistant, type AssistantDiagnostic, type AssistantTrace, type StructuredDiagnostic, type AssistantResponse } from "../lib/assistant";
 import { formatDateTime, formatMoney } from "../lib/format";
 
 type Turn = { consulta: string; respuesta: AssistantResponse };
@@ -57,6 +57,36 @@ function DiagnosticPanel({ trace }: { trace: AssistantDiagnostic }) {
   );
 }
 
+const STAGES = { interpretacion: "Interpretación", resolucion: "Resolución", verificacion: "Verificación", ejecucion: "Ejecución", presentacion: "Presentación" };
+const TOOLS = { validar_ciudades: "Validar ciudades", buscar_viajes: "Buscar viajes", consultar_politica: "Consultar política" };
+const CONSTRAINTS = { origen: "Origen", destino: "Destino", fecha: "Fecha", horario: "Horario", grupo: "Tamaño del grupo", cupo: "Cupo mínimo", presupuesto: "Tope por pasaje", llegada: "Llegada", otra: "Otra condición" };
+const STATUS = { reconocida: "Reconocida", sin_resolver: "Pendiente de aclaración", no_aplicable: "No se puede aplicar" };
+const TRANSITIONS = { nueva: "Nueva búsqueda", continuacion: "Continuación", modificacion: "Modificación", correccion: "Corrección", eliminacion: "Eliminación explícita", cambio_intencion: "Cambio de intención" };
+const STRUCTURED_REASONS = { ...REASONS, inferencia_no_disponible: "Intérprete no disponible", inferencia_ocupada: "Intérprete ocupado", propuesta_invalida: "Propuesta inválida", presupuesto_tiempo: "Se agotó el tiempo", restricciones_pendientes: "Hay condiciones pendientes", fuera_de_dominio: "Fuera del dominio", no_autorizada: "Acción no autorizada" };
+const MODELS = ["qwen3:0.6b", "qwen3:1.7b", "qwen3:4b"];
+
+function allowedList(labels: Record<string, string>, received: unknown): string {
+  return Array.isArray(received) ? Object.keys(labels).filter(key => received.includes(key)).map(key => labels[key]).join(", ") || "Ninguno" : "Ninguno";
+}
+
+function StructuredPanel({ trace }: { trace: StructuredDiagnostic }) {
+  return <details open className="card mt-5 space-y-3">
+    <summary className="cursor-pointer font-semibold">Diagnóstico del último turno</summary>
+    <p className="text-sm text-muted">Solo metadatos de etapas. No se muestran textos crudos, valores de filtros, SQL ni datos personales.</p>
+    <dl className="space-y-2 text-sm">
+      <div><dt className="font-semibold">Modelo</dt><dd>{trace.modelo && MODELS.includes(trace.modelo) ? trace.modelo : "Sin modelo"} · {displayNumber(trace.inferencias ?? 0, 1)} inferencia(s)</dd></div>
+      <div><dt className="font-semibold">Intención propuesta</dt><dd>{trace.intencion_propuesta && [...KINDS, "no_autorizada"].includes(trace.intencion_propuesta) ? trace.intencion_propuesta : "—"}</dd></div>
+      <div><dt className="font-semibold">Estado conversacional</dt><dd>{label(TRANSITIONS, trace.transicion)}</dd></div>
+      <div><dt className="font-semibold">Herramientas</dt><dd>{allowedList(TOOLS, trace.herramientas)}</dd></div>
+      <div><dt className="font-semibold">Restricciones</dt><dd>{Object.entries(CONSTRAINTS).filter(([key]) => label(STATUS, trace.restricciones?.[key]) !== "—").map(([key, name]) => `${name}: ${label(STATUS, trace.restricciones?.[key])}`).join(" · ") || "Ninguna"}</dd></div>
+      <div><dt className="font-semibold">Filtros aplicados</dt><dd>{allowedList(CONSTRAINTS, trace.filtros)}</dd></div>
+      <div><dt className="font-semibold">Validación</dt><dd>{label({ no_ejecutada: "No ejecutada", rechazada: "No habilita la búsqueda", aceptada: "Aceptada" }, trace.validacion)}{trace.motivo && ` · ${label(STRUCTURED_REASONS, trace.motivo)}`}</dd></div>
+      <div><dt className="font-semibold">Tiempo por etapa</dt><dd><ul>{Object.entries(STAGES).filter(([key]) => typeof trace.componentes_ms?.[key] === "number").map(([key, name]) => <li key={key}>{name}: {displayNumber(trace.componentes_ms[key], 60000)} ms</li>)}</ul></dd></div>
+      <div><dt className="font-semibold">Filas y resultados</dt><dd>Candidatos: {displayNumber(trace.candidatos)} · Mostrados: {displayNumber(trace.resultados, 8)}</dd></div>
+    </dl>
+  </details>;
+}
+
 export function AssistantPage() {
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -64,7 +94,7 @@ export function AssistantPage() {
   const [failed, setFailed] = useState(false);
   const diagnosticAllowed = import.meta.env.DEV && import.meta.env.VITE_ASISTENTE_IA_DIAGNOSTICO_LOCAL === "1";
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [trace, setTrace] = useState<AssistantDiagnostic>();
+  const [trace, setTrace] = useState<AssistantTrace>();
   const active = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -94,7 +124,7 @@ export function AssistantPage() {
     setTrace(undefined);
     try {
       const respuesta = await consultAssistant(consulta, turns.slice(-3).map((turn) => turn.consulta), {
-        signal: controller.signal, diagnostico: requested,
+        signal: controller.signal, diagnostico: requested, estado: turns.at(-1)?.respuesta.estado,
       });
       if (active.current !== controller) return;
       if (requested) setTrace(respuesta.diagnostico);
@@ -123,7 +153,7 @@ export function AssistantPage() {
         <Link className="font-semibold text-brand-dark underline" to="/viajes">Buscar viajes sin el asistente</Link>
         <button type="button" className="btn-secondary" onClick={resetConversation}>Nueva conversación</button>
       </div>
-      <p className="mt-3 text-sm text-muted">Se envían hasta tres consultas anteriores. No se guardan filtros entre turnos: repetí los que sean indispensables.</p>
+      <p className="mt-3 text-sm text-muted">{structuredAssistant() ? "Podés seguir o corregir una búsqueda en el turno siguiente. Usá Nueva conversación para empezar sin filtros anteriores." : "Se envían hasta tres consultas anteriores. No se guardan filtros entre turnos: repetí los que sean indispensables."}</p>
       {diagnosticAllowed && (
         <label className="mt-5 flex items-center gap-2 text-sm font-semibold">
           <input type="checkbox" checked={showDiagnostics} disabled={pending} onChange={(event) => {
@@ -133,7 +163,7 @@ export function AssistantPage() {
           Mostrar diagnóstico local
         </label>
       )}
-      {diagnosticAllowed && showDiagnostics && (trace ? <DiagnosticPanel trace={trace} /> : (
+      {diagnosticAllowed && showDiagnostics && (trace ? ("componentes_ms" in trace ? <StructuredPanel trace={trace} /> : <DiagnosticPanel trace={trace} />) : (
         <p className="mt-2 text-sm text-muted">Enviá una consulta para ver sus etapas. La API debe tener habilitado el diagnóstico local.</p>
       ))}
       <div className="mt-5 space-y-3" role="log" aria-label="Conversación" aria-live="polite">

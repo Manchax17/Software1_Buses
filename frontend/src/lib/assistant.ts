@@ -1,4 +1,6 @@
 export const assistantEnabled = import.meta.env.VITE_ASISTENTE_IA_LOCAL === "1";
+export const structuredAssistant = () => import.meta.env.DEV && import.meta.env.VITE_ASISTENTE_IA_HARNESS_LOCAL === "1";
+export type AssistantState = Record<string, unknown>; // Opaque to the page; validated by the API.
 
 interface AssistantTrip {
   id_viaje: number;
@@ -23,32 +25,51 @@ export interface AssistantDiagnostic {
   resultados?: number;
 }
 
+export interface StructuredDiagnostic {
+  modelo?: string;
+  intencion_propuesta?: string;
+  inferencias?: number;
+  componentes_ms: Record<string, number>;
+  herramientas?: string[];
+  restricciones?: Record<string, string>;
+  filtros?: string[];
+  transicion?: string;
+  validacion?: string;
+  motivo?: string;
+  candidatos?: number;
+  resultados?: number;
+}
+export type AssistantTrace = AssistantDiagnostic | StructuredDiagnostic;
+
 export interface AssistantResponse {
   tipo?: "viajes" | "politica" | "aclaracion" | "fuera_de_dominio" | "no_autorizada";
   mensaje: string;
   viajes: AssistantTrip[];
-  diagnostico?: AssistantDiagnostic;
+  diagnostico?: AssistantTrace;
+  estado?: AssistantState | null;
 }
 
 export class AssistantTechnicalError extends Error {
-  constructor(readonly diagnostico?: AssistantDiagnostic) {
+  constructor(readonly diagnostico?: AssistantTrace) {
     super("No se pudo consultar el asistente");
   }
 }
 
 export async function consultAssistant(consulta: string, historial: string[], options: {
-  signal?: AbortSignal; diagnostico?: boolean;
+  signal?: AbortSignal; diagnostico?: boolean; estado?: AssistantState | null;
 } = {}): Promise<AssistantResponse> {
   const api = (import.meta.env.VITE_API_URL ?? "/api").replace(/\/$/, "");
   const timeout = AbortSignal.timeout(16000);
-  const response = await fetch(`${api}/asistente/consulta`, {
+  const structured = structuredAssistant();
+  const context = structured ? (options.estado ? { estado: options.estado } : {}) : { historial };
+  const response = await fetch(`${api}/asistente${structured ? "/harness" : ""}/consulta`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ consulta, historial, ...(options.diagnostico ? { diagnostico: true } : {}) }),
+    body: JSON.stringify({ consulta, ...context, ...(options.diagnostico ? { diagnostico: true } : {}) }),
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
   if (!response.ok) {
-    let diagnostico: AssistantDiagnostic | undefined;
+    let diagnostico: AssistantTrace | undefined;
     if (options.diagnostico && response.status === 503) {
       const body = await response.json().catch(() => null);
       diagnostico = body?.detail?.diagnostico;

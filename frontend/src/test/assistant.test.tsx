@@ -89,3 +89,36 @@ it("enables the diagnostic per request and shows only known safe metadata", asyn
   expect(screen.queryByText("Rechazada por contrato · Contrato de intención")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+it("round-trips only structured state, projects safe stages, and resets stale state", async () => {
+  vi.stubEnv("DEV", true);
+  vi.stubEnv("VITE_ASISTENTE_IA_HARNESS_LOCAL", "1");
+  vi.stubEnv("VITE_ASISTENTE_IA_DIAGNOSTICO_LOCAL", "1");
+  const state = { intencion: "buscar_viajes", plan: { fecha: "2026-12-15" }, pendientes: {} };
+  let finish!: (response: Response) => void;
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ tipo: "viajes", mensaje: "Primer turno", viajes: [], estado: state,
+      diagnostico: { modelo: "qwen3:1.7b", transicion: "nueva", intencion_propuesta: "buscar_viajes", inferencias: 1,
+        componentes_ms: { interpretacion: 32, RAW_STAGE: 5 }, herramientas: ["buscar_viajes", "SECRET_TOOL"],
+        restricciones: { fecha: "reconocida", presupuesto: "sin_resolver", tarifa: "SECRET_VALUE" }, filtros: ["fecha"],
+        validacion: "aceptada", resultados: 0 } })))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ tipo: "aclaracion", mensaje: "Nuevo turno", viajes: [] })));
+  vi.stubGlobal("fetch", fetch);
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar diagnóstico local" }));
+  send("Viajo el 15");
+  expect(await screen.findByText("qwen3:1.7b · 1 inferencia(s)")).toBeInTheDocument();
+  expect(screen.getByText("Interpretación: 32 ms")).toBeInTheDocument();
+  expect(screen.queryByText(/SECRET_|RAW_STAGE/)).not.toBeInTheDocument();
+  expect(fetch.mock.calls[0][0]).toBe("/api/asistente/harness/consulta");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ consulta: "Viajo el 15", diagnostico: true });
+  send("¿Y antes de las 10:00?");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ consulta: "¿Y antes de las 10:00?", estado: state, diagnostico: true });
+  fireEvent.click(screen.getByRole("button", { name: "Nueva conversación" }));
+  await act(async () => finish(new Response(JSON.stringify({ mensaje: "Viejo", viajes: [], estado: state }))));
+  expect(screen.queryByText(/Viejo/)).not.toBeInTheDocument();
+  send("Viajes a Cúcuta");
+  expect(await screen.findByText(/Nuevo turno/)).toBeInTheDocument();
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ consulta: "Viajes a Cúcuta", diagnostico: true });
+});
