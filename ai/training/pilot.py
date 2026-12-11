@@ -112,7 +112,9 @@ def run(args, train, validation, hashes):
     fields = load_schema()["required"]
 
     def measure():
-        return budget(deadline) | {"peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+        return budget(deadline) | {"allocated_mib": torch.cuda.memory_allocated() / 2**20,
+                                   "reserved_mib": torch.cuda.memory_reserved() / 2**20,
+                                   "peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
                                    "peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20}
 
     def tensor(tokens):
@@ -138,6 +140,7 @@ def run(args, train, validation, hashes):
             gold = row["esperado"]
             samples.append(score_v2(text, gold) | {"id": row["id"], "category": row["category"], "response": text,
                            "loss": loss, "wall_ms": (monotonic() - start) * 1000, "gold_intent": gold["intencion"],
+                           "loss_sequence_tokens": len(prefix) + len(answer), "generated_tokens": len(output[0]) - len(prefix),
                            "nonnull_gold": [key for key in fields if gold[key] is not None]})
             gpu.append(measure())
         result = {"validation_loss": sum(losses) / len(losses), "samples": samples, "summary": summarize_v2(samples),
@@ -161,7 +164,8 @@ def run(args, train, validation, hashes):
         torch.nn.utils.clip_grad_norm_(trainable, 1.0, error_if_nonfinite=True)
         optimizer.step()
         torch.cuda.synchronize()
-        metrics = {"step": step, "loss": value, "step_seconds": monotonic() - start, "trainable_parameters": parameters, **measure()}
+        metrics = {"step": step, "loss": value, "step_seconds": monotonic() - start, "trainable_parameters": parameters,
+                   "sequence_tokens": len(prefix) + len(answer), "effective_batch_size": 1, **measure()}
         target = args.output / f"checkpoint-{step:03d}"
         with TemporaryDirectory(dir=args.output, prefix=".staging-") as temp:
             stage = Path(temp) / "checkpoint"
