@@ -22,13 +22,13 @@ Ramas y evidencias se registran por unidad; el laboratorio local no se versiona 
 ## Tasks
 
 - T1 | S1, S7 | esquema, generación y auditoría v2 | `feat/ai-corpus-v2` | verificado: 6200 filas, 15 pruebas | `c02ba8f`, `79f0d94`
-- T2 | S2, S7, S8 | benchmark controlado y resultados | `feat/ai-corpus-v2` | matriz GPU/CPU lanzada como job-15; resultados por validar | runner `48e9022`
-- T3 | S3, S7, S12 | piloto y comparación con guarda de recursos | `feat/ai-training-smoke` | 21 pruebas offline; faltan las corridas CUDA y sus mediciones | `4b23e4e`
-- T4 | S4 | manifiesto y artefactos locales persistentes | laboratorio local ignorado | tres checkpoints v1 verificados; pilotos pendientes de archivar | `b9deec2`
-- T5 | S5, S7, S10 | validación en navegador y guía | `feat/ai-web-prototype` | script pasó análisis de sintaxis; sin corrida de navegador todavía | commit pendiente
-- T6 | S6, S7, S11 | servicio de inferencia local aislado | `feat/ai-inference-local` | 12 pruebas y verificación independiente con mock; faltan Docker/Ollama reales. No reintentar RDD `review-a321db6c2c2b845b` (HTTP 402) | `957c897`
+- T2 | S2, S7, S8 | benchmark controlado y resultados | `feat/ai-corpus-v2` | 2592 pares verificados; 14 exactos GPU y 2 CPU; 0 faltantes/duplicados | runner `48e9022`, informe `c49f05a`
+- T3 | S3, S7, S12 | piloto y comparación con guarda de recursos | `feat/ai-training-smoke` | job-19 paró antes de entrenar por contexto; job-20 LoRA 8 pasos y job-21 QLoRA 2 pasos terminaron 0; ambos 0/16 exactos antes/después | `4b23e4e`, `0ab6368`, `16d7fda`
+- T4 | S4 | manifiesto y artefactos locales persistentes | laboratorio local ignorado | tres checkpoints v1 y diez nuevos verificados, más lock, capturas, logs y originales | `b9deec2` y `.ai-lab/training-v2/verified.json`
+- T5 | S5, S7, S10 | validación en navegador y guía | `feat/ai-web-prototype` | Chrome real 2/5 y caída controlada 1/1; fecha/cupo/aclaración fallaron; seis capturas guardadas | `8292e3b`, `06a5848`
+- T6 | S6, S7, S11 | servicio de inferencia local aislado | `feat/ai-inference-local` | Docker real: auth/health OK, salida inválida real rechazada 503; fallas controladas OK; sin reintentar `review-a321db6c2c2b845b` | `957c897`, `51f40e5`
 - T7 | S9, S13 | muestra estratificada y auditoría semántica sin modificar el corpus | `feat/ai-corpus-v2` | verificado: 160 filas únicas, 64/48/48, 0 holdout | unidad de auditoría
-- T8 | S7, S8–S13 | informe de decisión y registro de evidencias | `feat/ai-corpus-v2` | pendiente | commit pendiente
+- T8 | S7, S8–S13 | informe de decisión y registro de evidencias | `feat/ai-corpus-v2` | revisión cerrada: no autorizar entrenamiento definitivo, selección final ni despliegue; web/servicio limitados por extracción provisional | unidad de decisión
 
 ## Log
 
