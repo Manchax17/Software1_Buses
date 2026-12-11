@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import { AssistantPage } from "../pages/AssistantPage";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 it("sends a labeled consultation and links to a returned trip", async () => {
@@ -31,4 +32,60 @@ it("preserves input and the manual route when inference fails", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("El asistente no está disponible");
   expect(input).toHaveValue("Horarios para mañana");
   expect(screen.getByRole("link", { name: "Buscar viajes sin el asistente" })).toHaveAttribute("href", "/viajes");
+  expect(screen.queryByRole("checkbox", { name: "Mostrar diagnóstico local" })).not.toBeInTheDocument();
+});
+
+function send(text: string) {
+  fireEvent.change(screen.getByRole("textbox", { name: "Tu consulta" }), { target: { value: text } });
+  fireEvent.submit(screen.getByRole("form", { name: "Consultar al asistente" }));
+}
+
+it("resets the conversation and discards a response from the previous turn", async () => {
+  let finish!: (response: Response) => void;
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ tipo: "viajes", mensaje: "Primera respuesta", viajes: [] })))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ tipo: "viajes", mensaje: "Respuesta nueva", viajes: [] })));
+  vi.stubGlobal("fetch", fetch);
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  send("Pamplona a Cúcuta");
+  await screen.findByText(/Primera respuesta/);
+  send("¿Para mañana?");
+  expect(JSON.parse(fetch.mock.calls[1][1].body).historial).toEqual(["Pamplona a Cúcuta"]);
+  fireEvent.click(screen.getByRole("button", { name: "Nueva conversación" }));
+  expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
+  expect(screen.getByRole("textbox", { name: "Tu consulta" })).toHaveValue("");
+  expect(screen.queryByText(/Primera respuesta/)).not.toBeInTheDocument();
+  await act(async () => finish(new Response(JSON.stringify({ mensaje: "Respuesta vieja", viajes: [] }))));
+  expect(screen.queryByText(/Respuesta vieja/)).not.toBeInTheDocument();
+  send("Bucaramanga a Pamplona");
+  await screen.findByText(/Respuesta nueva/);
+  expect(JSON.parse(fetch.mock.calls[2][1].body).historial).toEqual([]);
+});
+
+it("enables the diagnostic per request and shows only known safe metadata", async () => {
+  vi.stubEnv("DEV", true);
+  vi.stubEnv("VITE_ASISTENTE_IA_DIAGNOSTICO_LOCAL", "1");
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ tipo: "fuera_de_dominio", mensaje: "Consultá viajes.", viajes: [] })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ detail: { mensaje: "No disponible.", diagnostico: {
+      turnos_historial: 1, salida: "recibida", clasificacion: "MODEL_SECRET", campos_presentes: ["origen", "PRIVATE_FIELD"],
+      validacion: "rechazada", motivo: "contrato", raw: "PRIVATE_TEXT",
+    } } }), { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<MemoryRouter><AssistantPage /></MemoryRouter>);
+  const toggle = screen.getByRole("checkbox", { name: "Mostrar diagnóstico local" });
+  expect(toggle).not.toBeChecked();
+  send("¿Cómo preparo un ajiaco?");
+  expect(await screen.findByText("Fuera del dominio")).toBeInTheDocument();
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty("diagnostico");
+  fireEvent.click(toggle);
+  send("¿Y mañana?");
+  expect(await screen.findByText("Rechazada por contrato · Contrato de intención")).toBeInTheDocument();
+  expect(JSON.parse(fetch.mock.calls[1][1].body).diagnostico).toBe(true);
+  expect(screen.getByRole("alert")).toHaveTextContent("El asistente no está disponible");
+  expect(screen.queryByText(/MODEL_SECRET|PRIVATE_FIELD|PRIVATE_TEXT/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Nueva conversación" }));
+  expect(screen.queryByText("Rechazada por contrato · Contrato de intención")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

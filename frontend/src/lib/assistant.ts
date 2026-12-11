@@ -9,19 +9,51 @@ interface AssistantTrip {
   sillas_disponibles: number;
 }
 
-export interface AssistantResponse {
-  mensaje: string;
-  viajes: AssistantTrip[];
+export interface AssistantDiagnostic {
+  turnos_historial: number;
+  salida: "no_aplica" | "no_disponible" | "recibida" | "json_invalido";
+  clasificacion?: string;
+  campos_presentes: string[];
+  validacion: "no_aplica" | "rechazada" | "aceptada";
+  motivo?: "conexion_ollama" | "parseo" | "contrato" | "ruta_invalida" | "base_datos";
+  normalizacion?: "aclaracion_de_ruta";
+  consulta_bd?: { origen_presente: boolean; destino_presente: boolean; fecha: string | null };
+  filtros_memoria?: { desde: string | null; hasta: string | null; pasajeros_minimos: number | null; tarifa_maxima_cop: number | null };
+  candidatos?: number;
+  resultados?: number;
 }
 
-export async function consultAssistant(consulta: string, historial: string[]): Promise<AssistantResponse> {
+export interface AssistantResponse {
+  tipo?: "viajes" | "politica" | "aclaracion" | "fuera_de_dominio" | "no_autorizada";
+  mensaje: string;
+  viajes: AssistantTrip[];
+  diagnostico?: AssistantDiagnostic;
+}
+
+export class AssistantTechnicalError extends Error {
+  constructor(readonly diagnostico?: AssistantDiagnostic) {
+    super("No se pudo consultar el asistente");
+  }
+}
+
+export async function consultAssistant(consulta: string, historial: string[], options: {
+  signal?: AbortSignal; diagnostico?: boolean;
+} = {}): Promise<AssistantResponse> {
   const api = (import.meta.env.VITE_API_URL ?? "/api").replace(/\/$/, "");
+  const timeout = AbortSignal.timeout(16000);
   const response = await fetch(`${api}/asistente/consulta`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ consulta, historial }),
-    signal: AbortSignal.timeout(16000),
+    body: JSON.stringify({ consulta, historial, ...(options.diagnostico ? { diagnostico: true } : {}) }),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
-  if (!response.ok) throw new Error("No se pudo consultar el asistente");
+  if (!response.ok) {
+    let diagnostico: AssistantDiagnostic | undefined;
+    if (options.diagnostico && response.status === 503) {
+      const body = await response.json().catch(() => null);
+      diagnostico = body?.detail?.diagnostico;
+    }
+    throw new AssistantTechnicalError(diagnostico);
+  }
   return response.json();
 }

@@ -175,6 +175,33 @@ try {
       assert.deepEqual(result.cards, []);
       return { message: result.text };
     });
+    if (process.env.VITE_ASISTENTE_IA_DIAGNOSTICO_LOCAL === '1') {
+      await evidence('local_diagnostics_and_reset', async () => {
+        await open();
+        assert.equal(await js(`document.querySelector('input[type=checkbox]').checked`), false);
+        await js(`document.querySelector('input[type=checkbox]').click()`);
+        await compare(`Mostrame viajes disponibles ${route}`);
+        const panel = () => js(`document.querySelector('details')?.innerText`);
+        const initial = await panel();
+        assert.match(initial, /Ruta indicada/);
+        assert.match(initial, /0 consultas previas/);
+        const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+        const panelScreenshot = `${output.replace(/\.json$/, '')}-diagnostics-filters.png`;
+        await writeFile(panelScreenshot, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+        assert.match((await ask('¿Cómo preparo un ajiaco?')).text ?? '', /Fuera del dominio/);
+        assert.match(await panel(), /1 consultas previas/);
+        await js(`new Promise(resolve => {
+          [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Nueva conversación').click();
+          requestAnimationFrame(resolve);
+        })`);
+        assert.equal(await js(`document.querySelector('[role=log]').querySelectorAll('article').length`), 0);
+        assert.equal(await panel(), undefined);
+        assert.match((await ask('Comprame dos pasajes de Pamplona a Cúcuta.')).text ?? '', /Acción no autorizada/);
+        assert.match(await panel(), /0 consultas previas/);
+        assert.match(await panel(), /No se consultó al modelo/);
+        return { panelScreenshot, contextCleared: true };
+      });
+    }
   }
   await writeFile(output, JSON.stringify({ mode, cases }, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ mode, cases }));
