@@ -14,10 +14,10 @@ Ramas y evidencias se registran por unidad; el laboratorio local no se versiona 
 
 ## Tasks
 
-- T1 | S1, S7 | esquema, generación y auditoría v2 | `feat/ai-corpus-v2` | en curso | commit pendiente
-- T2 | S2, S7 | benchmark controlado y resultados | `feat/ai-corpus-v2` | pendiente | commit pendiente
+- T1 | S1, S7 | esquema, generación y auditoría v2 | `feat/ai-corpus-v2` | verificado: 6200 filas, 15 pruebas | `c02ba8f` y unidad de corpus
+- T2 | S2, S7 | benchmark controlado y resultados | `feat/ai-corpus-v2` | en curso | commit pendiente
 - T3 | S3, S7 | piloto y comparación con guarda de recursos | rama de piloto | pendiente | commit pendiente
-- T4 | S4 | manifiesto y artefactos locales persistentes | laboratorio local ignorado | pendiente | commit pendiente
+- T4 | S4 | manifiesto y artefactos locales persistentes | laboratorio local ignorado | tres checkpoints v1 verificados; pilotos pendientes de archivar | `b9deec2`
 - T5 | S5, S7 | validación en navegador y guía | rama web del prototipo | pendiente | commit pendiente
 - T6 | S6, S7 | servicio de inferencia local aislado | rama de inferencia | pendiente | commit pendiente
 
