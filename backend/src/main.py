@@ -65,7 +65,10 @@ app.include_router(cancelaciones_router, prefix=settings.api_prefix)
 if local_enabled(settings.environment):
     from asistente.router import router as asistente_router
 
+    from asistente.harness.router import router as harness_router
+
     app.include_router(asistente_router, prefix=settings.api_prefix)
+    app.include_router(harness_router, prefix=settings.api_prefix)
 
 
 @app.get("/", tags=["raíz"], summary="Metadatos de la API")
