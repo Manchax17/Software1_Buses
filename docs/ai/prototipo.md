@@ -2,6 +2,8 @@
 
 La rama `feat/ai-web-prototype` agrega `/asistente`, apagado por defecto. Usa el Qwen3-1.7B **preentrenado** local; no es una selección final y no se activa en entornos productivos. El portal normal no consulta Ollama al arrancar, y un fallo del asistente no bloquea `/viajes`.
 
+Para observar validación, filtros y reinicio de conversación, habilitá el [diagnóstico local opcional](diagnostico-web-local.md).
+
 ## Arranque
 
 1. Prepará el entorno del backend, PostgreSQL **descartable** y las migraciones como indica el [README](../../README.md#backend). Para tener viajes, seguí «Semilla operativa» sobre una base local `_dev` o `_test`. El lanzador `scripts/demo_seed.py` no propaga el flag del asistente, así que para esta prueba arrancá Uvicorn por separado.
